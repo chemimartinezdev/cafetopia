@@ -17,6 +17,28 @@ function guardarFuncionesOriginales() {
     funcionesOriginales.confirmarCumplirContrato = window.confirmarCumplirContrato; // Función con alertas
     funcionesOriginales.pasarTurno = window.pasarTurno;
     funcionesOriginales.iniciarRonda = window.iniciarRonda;
+    
+    console.log('✅ Funciones originales guardadas:', Object.keys(funcionesOriginales));
+}
+
+// ===================================
+// FUNCIÓN HELPER PARA OBTENER FUNCIONES ORIGINALES CON FALLBACK
+// ===================================
+
+// Función helper para obtener la función original con fallback
+function obtenerFuncionOriginal(nombre) {
+    // Primero intentar desde funcionesOriginales
+    if (funcionesOriginales?.[nombre] && typeof funcionesOriginales[nombre] === 'function') {
+        return funcionesOriginales[nombre];
+    }
+    // Si no está en funcionesOriginales, intentar obtener directamente
+    // (esto puede pasar si el wrapper se llama antes de que se inicialice)
+    const fnWindow = window[nombre];
+    if (typeof fnWindow === 'function' && fnWindow.name !== nombre + 'Wrapper') {
+        // Verificar que no sea el wrapper mismo
+        return fnWindow;
+    }
+    return null;
 }
 
 // ===================================
@@ -28,19 +50,31 @@ async function plantarWrapper(tipo) {
 
     if (!gameNetwork || gameNetwork.gameMode === 'local') {
         console.log('→ Ejecutando localmente (modo local)');
-        return await funcionesOriginales.plantar(tipo);
+        const fnPlantar = obtenerFuncionOriginal('plantar');
+        if (typeof fnPlantar === 'function') {
+            return await fnPlantar(tipo);
+        }
+        return;
     }
 
     console.log('→ Enrutando a través de networkAction');
     return await networkAction('PLANTAR', { tipo });
 }
 
-async function comprarTostadoraWrapper(tipo) {
-    console.log(`🏭 comprarTostadoraWrapper llamado - tipo: ${tipo}, modo: ${gameNetwork?.gameMode}`);
+async function confirmarCompraTostadoraWrapper(tipo) {
+    console.log(`🏭 confirmarCompraTostadoraWrapper llamado - tipo: ${tipo}, gameNetwork: ${gameNetwork ? gameNetwork.gameMode : 'undefined'}`);
 
     if (!gameNetwork || gameNetwork.gameMode === 'local') {
-        console.log('→ Modo local: usando función con modal');
-        return await funcionesOriginales.confirmarCompraTostadora(tipo);
+        console.log('→ Modo local: usando función original de confirmación');
+        // En modo local, usar la función original de confirmación
+        const fnConfirmar = obtenerFuncionOriginal('confirmarCompraTostadora');
+        if (typeof fnConfirmar === 'function') {
+            return await fnConfirmar(tipo);
+        } else {
+            console.error('❌ confirmarCompraTostadora no está disponible');
+            console.error('funcionesOriginales:', funcionesOriginales);
+            return;
+        }
     }
 
     console.log('→ Modo online: mostrando confirmación y luego enviando por red');
@@ -83,9 +117,33 @@ async function comprarTostadoraWrapper(tipo) {
     return await networkAction('COMPRAR_TOSTADORA', { tipo });
 }
 
+// Wrapper para la función interna de compra (sin confirmación)
+async function comprarTostadoraWrapper(tipo) {
+    console.log(`🏭 comprarTostadoraWrapper llamado - tipo: ${tipo}, gameNetwork: ${gameNetwork ? gameNetwork.gameMode : 'undefined'}`);
+
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        console.log('→ Modo local: usando función original de compra directa');
+        const fnComprar = obtenerFuncionOriginal('comprarTostadora');
+        if (typeof fnComprar === 'function') {
+            return await fnComprar(tipo);
+        } else {
+            console.error('❌ comprarTostadora no está disponible');
+            return;
+        }
+    }
+
+    // En modo online, esta función solo debería llamarse desde la red
+    console.log('→ Modo online: ejecutando compra directa desde red');
+    return await networkAction('COMPRAR_TOSTADORA', { tipo });
+}
+
 async function procesarCafeWrapper(tipoGrano, tipoProceso, cantidad) {
     if (!gameNetwork || gameNetwork.gameMode === 'local') {
-        return await funcionesOriginales.procesarCafe(tipoGrano, tipoProceso, cantidad);
+        const fnProcesar = obtenerFuncionOriginal('procesarCafe');
+        if (typeof fnProcesar === 'function') {
+            return await fnProcesar(tipoGrano, tipoProceso, cantidad);
+        }
+        return;
     }
 
     return await networkAction('PROCESAR_CAFE', { tipoGrano, tipoProceso, cantidad });
@@ -93,7 +151,11 @@ async function procesarCafeWrapper(tipoGrano, tipoProceso, cantidad) {
 
 async function ejecutarVentaWrapper() {
     if (!gameNetwork || gameNetwork.gameMode === 'local') {
-        return await funcionesOriginales.ejecutarVenta();
+        const fnVenta = obtenerFuncionOriginal('ejecutarVenta');
+        if (typeof fnVenta === 'function') {
+            return await fnVenta();
+        }
+        return;
     }
 
     // Obtener datos del modal de venta
@@ -107,8 +169,12 @@ async function intentarCumplirContratoWrapper(contratoId) {
     console.log(`📋 intentarCumplirContratoWrapper llamado - contratoId: ${contratoId}, modo: ${gameNetwork?.gameMode}`);
 
     if (!gameNetwork || gameNetwork.gameMode === 'local') {
-        console.log('→ Modo local: usando función con validaciones');
-        return await funcionesOriginales.confirmarCumplirContrato(contratoId);
+        console.log('→ Modo local: ejecutando función original');
+        const fnCumplir = obtenerFuncionOriginal('intentarCumplirContrato');
+        if (typeof fnCumplir === 'function') {
+            return await fnCumplir(contratoId);
+        }
+        return;
     }
 
     console.log('→ Modo online: validando y luego enviando por red');
@@ -154,7 +220,11 @@ async function intentarCumplirContratoWrapper(contratoId) {
 
 async function pasarTurnoWrapper() {
     if (!gameNetwork || gameNetwork.gameMode === 'local') {
-        return await funcionesOriginales.pasarTurno();
+        const fnTurno = obtenerFuncionOriginal('pasarTurno');
+        if (typeof fnTurno === 'function') {
+            return await fnTurno();
+        }
+        return;
     }
 
     return await networkAction('PASAR_TURNO', {});
@@ -190,7 +260,8 @@ function aplicarWrappersDeRed() {
 
     // Luego reemplazarlas con los wrappers
     window.plantar = plantarWrapper;
-    window.comprarTostadora = comprarTostadoraWrapper;
+    window.confirmarCompraTostadora = confirmarCompraTostadoraWrapper; // Función que muestra confirmación
+    window.comprarTostadora = comprarTostadoraWrapper; // Función interna de compra
     window.procesarCafe = procesarCafeWrapper;
     window.ejecutarVenta = ejecutarVentaWrapper;
     window.intentarCumplirContrato = intentarCumplirContratoWrapper;
@@ -208,7 +279,7 @@ window.aplicarWrappersDeRed = aplicarWrappersDeRed;
 function inicializarWrappers() {
     // Esperar a que todas las funciones originales estén cargadas
     const esperarFunciones = setInterval(() => {
-        if (window.plantar && window.comprarTostadora && window.ejecutarVenta) {
+        if (window.plantar && window.comprarTostadora && window.confirmarCompraTostadora && window.ejecutarVenta) {
             clearInterval(esperarFunciones);
             aplicarWrappersDeRed();
             console.log('✅ Wrappers de red aplicados y listos');
