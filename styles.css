@@ -909,6 +909,202 @@ h1 {
     color: white;
 }
 
+/* Evento de ronda */
+.evento-ronda {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #f8f8f8;
+    border: 1px solid #e4e4e4;
+    text-align: left;
+}
+
+.evento-ronda.activo {
+    background: #fff7ed;
+    border-color: #f0c36d;
+}
+
+.evento-ronda-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 10px;
+}
+
+.evento-ronda-titulo {
+    font-weight: 700;
+    color: #2c3e50;
+}
+
+.evento-ronda-detalle {
+    font-size: 0.9em;
+    color: #6b6b6b;
+}
+
+.eventos-tarjetas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+}
+
+.evento-card {
+    position: relative;
+    border-radius: 12px;
+    padding: 10px 12px 12px;
+    background: #ffffff;
+    border: 1px solid #e1e1e1;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    overflow: hidden;
+}
+
+.evento-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: var(--evento-color, #6b6b6b);
+}
+
+.evento-card.activo {
+    border-color: var(--evento-color, #6b6b6b);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.15);
+    transform: translateY(-2px);
+}
+
+.evento-card-header {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.evento-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--evento-color, #6b6b6b);
+    color: #ffffff;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    font-size: 0.85em;
+    letter-spacing: 0.5px;
+}
+
+.evento-card-titulo {
+    font-weight: 700;
+    color: #2c3e50;
+}
+
+.evento-card-descripcion {
+    font-size: 0.85em;
+    color: #666;
+}
+
+.evento-card-tags {
+    margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.evento-tag {
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #f0f0f0;
+    font-size: 0.72em;
+    color: #4a4a4a;
+    border: 1px solid #e2e2e2;
+}
+
+.evento-tag-activo {
+    background: var(--evento-color, #6b6b6b);
+    border-color: var(--evento-color, #6b6b6b);
+    color: #ffffff;
+    font-weight: 700;
+}
+
+/* Panel de mercado */
+.mercado-panel {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f3f8ff;
+    border: 1px solid #d6e4ff;
+}
+
+.mercado-panel h4 {
+    margin: 0 0 6px 0;
+    font-size: 0.95em;
+    color: #2c3e50;
+}
+
+.mercado-precios {
+    display: grid;
+    gap: 4px;
+    font-size: 0.92em;
+    color: #34495e;
+}
+
+/* Modal fin de partida */
+#modalFinPartida {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(6px);
+    z-index: 220;
+    justify-content: center;
+    align-items: center;
+}
+
+#modalFinPartida.mostrar {
+    display: flex;
+}
+
+.modal-fin-contenido {
+    background-color: #fff;
+    width: 520px;
+    max-width: 92vw;
+    padding: 28px;
+    border-radius: 16px;
+    box-shadow: 0 12px 44px rgba(0, 0, 0, 0.35);
+    text-align: center;
+    animation: slideDown 0.25s ease-out;
+}
+
+.modal-fin-resumen {
+    margin: 18px 0 8px 0;
+    display: grid;
+    gap: 10px;
+    text-align: left;
+}
+
+.modal-fin-jugador {
+    border: 1px solid #e0e0e0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: #fafafa;
+}
+
+.modal-fin-jugador.ganador {
+    border-color: #2ecc71;
+    background: #eafaf1;
+}
+
+.modal-fin-jugador h4 {
+    margin: 0 0 6px 0;
+    font-size: 1em;
+}
+
+.modal-fin-botones {
+    display: flex;
+    justify-content: center;
+    margin-top: 10px;
+}
+
 .btn-modal-aceptar:hover {
     transform: translateY(-2px);
     box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);

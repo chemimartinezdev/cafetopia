@@ -22,12 +22,19 @@
                     <button id="btn-iniciar-ronda" onclick="iniciarRonda()">Empezar partida</button>
                     <button id="btn-pasar-turno" onclick="pasarTurno()">PASAR TURNO</button>
                 </div>
+                <div id="evento-ronda" class="evento-ronda">
+                    <div class="evento-ronda-header">
+                        <div class="evento-ronda-titulo" id="evento-ronda-titulo">Eventos de ronda</div>
+                        <div class="evento-ronda-detalle" id="evento-ronda-detalle">Sin evento activo</div>
+                    </div>
+                    <div class="eventos-tarjetas" id="eventos-tarjetas"></div>
+                </div>
             </div>
 
             <div id="jugador-panel">
                 <h2 id="jugador-nombre">Panel de Jugador 1</h2>
                 <div class="jugador-stats">
-                    Dinero: <span id="dinero">5000</span>&euro; | PV: <span id="pv">0</span> | PA Restantes: <span id="pa-restantes">0</span>
+                    Dinero: <span id="dinero">5000</span>&euro; | PV: <span id="pv">0</span> | Contratos: <span id="contratos">0</span> | PA Restantes: <span id="pa-restantes">0</span>
                 </div>
                 <div id="indicador-turno" class="indicador-turno-activo" style="background: #27ae60; color: white; padding: 8px; border-radius: 4px; margin: 10px 0; text-align: center; font-weight: bold;">
                     ⭐ ES TU TURNO ⭐
@@ -48,6 +55,14 @@
                 <button class="btn-accion" id="btn-vender-A" onclick="abrirModalVenta('A')" disabled>Vender Grano Verde Robusta</button>
                 <button class="btn-accion" id="btn-vender-B" onclick="abrirModalVenta('B')" disabled>Vender Grano Verde Ar&aacute;bica</button>
                 <button class="btn-accion" id="btn-vender-E" onclick="abrirModalVenta('E')" disabled>Vender Grano Verde Geisha</button>
+                <div class="mercado-panel">
+                    <h4>Mercado de emergencia</h4>
+                    <div class="mercado-precios">
+                        <div>Robusta: <span id="precio-mercado-A">--</span>&euro;</div>
+                        <div>Ar&aacute;bica: <span id="precio-mercado-B">--</span>&euro;</div>
+                        <div>Geisha: <span id="precio-mercado-E">--</span>&euro;</div>
+                    </div>
+                </div>
 
                 <h3>3. Procesamiento de Caf&eacute; (Coste 1 PA)</h3>
                 <div class="tostadoras-grid">
@@ -216,7 +231,19 @@
         </div>
     </div>
 
+    <div id="modalFinPartida">
+        <div class="modal-fin-contenido">
+            <h3 id="modal-fin-titulo">Fin de partida</h3>
+            <p id="modal-fin-motivo"></p>
+            <div class="modal-fin-resumen" id="modal-fin-resumen"></div>
+            <div class="modal-fin-botones">
+                <button class="btn-modal-aceptar" id="modal-fin-cerrar">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <script src="game.js"></script>
+    <script src="rules.js"></script>
     <script src="modals.js"></script>
     <script src="contratos.js"></script>
     <script src="actions.js"></script>

@@ -1,4 +1,4 @@
-// sync.js - Validación y sincronización de acciones del juego
+// sync.js - Validacion y sincronizacion de acciones del juego
 
 class GameSync {
     constructor(networkInstance) {
@@ -6,201 +6,46 @@ class GameSync {
     }
 
     // ===================================
-    // VALIDACIÓN DE ACCIONES
+    // VALIDACION DE ACCIONES
     // ===================================
 
     validateAction(actionType, actionData, playerIndex) {
-        // INICIAR_RONDA no requiere validación de jugador (el juego aún no está inicializado)
-        if (actionType === 'INICIAR_RONDA') {
+        if (!window.rules?.validateAction) {
+            console.warn('⚠️ rules.validateAction no disponible');
             return true;
         }
 
-        const jugador = window.jugadores?.[playerIndex];
+        const context = {
+            contracts: window.contratosDisponibles || [],
+            gameState: window.gameState || {},
+            isHost: !!this.network?.isHost,
+            playerIndex,
+            players: window.jugadores || [],
+            processes: window.procesos || {},
+            roasterCosts: window.costeTostadoras || {},
+            varieties: window.variedades || {}
+        };
 
-        if (!jugador) {
-            console.error('❌ Jugador no encontrado:', playerIndex);
-            return false;
-        }
-
-        switch (actionType) {
-            case 'PLANTAR':
-                return this.validatePlantar(jugador, actionData);
-
-            case 'VENDER':
-                return this.validateVender(jugador, actionData);
-
-            case 'COMPRAR_TOSTADORA':
-                return this.validateComprarTostadora(jugador, actionData);
-
-            case 'PROCESAR_CAFE':
-                return this.validateProcesarCafe(jugador, actionData);
-
-            case 'CUMPLIR_CONTRATO':
-                return this.validateCumplirContrato(jugador, actionData);
-
-            case 'PASAR_TURNO':
-                return true; // Siempre válido
-
-            case 'INICIAR_RONDA':
-                return true; // El host siempre puede iniciar
-
-            default:
-                console.warn('⚠️ Tipo de acción desconocido para validación:', actionType);
-                return true; // Por defecto permitir
-        }
+        return window.rules.validateAction(actionType, actionData, context);
     }
 
     // ===================================
-    // VALIDACIONES ESPECÍFICAS
-    // ===================================
-
-    validatePlantar(jugador, data) {
-        const { tipo } = data;
-        const variedad = window.variedades?.[tipo];
-
-        if (!variedad) {
-            console.error('❌ Tipo de variedad no encontrado:', tipo);
-            return false;
-        }
-
-        // Verificar dinero
-        if (jugador.dinero < variedad.costePlantacion) {
-            console.warn('⚠️ Dinero insuficiente para plantar');
-            return false;
-        }
-
-        // Verificar PA
-        if (jugador.paRestantes < 1) {
-            console.warn('⚠️ PA insuficientes');
-            return false;
-        }
-
-        return true;
-    }
-
-    validateVender(jugador, data) {
-        const { tipo, cantidad } = data;
-
-        // Verificar inventario
-        const inventarioKey = `verde${tipo}`;
-        const inventarioDisponible = jugador.inventario?.[inventarioKey] || 0;
-
-        if (inventarioDisponible < cantidad) {
-            console.warn('⚠️ Inventario insuficiente para vender');
-            return false;
-        }
-
-        // Verificar PA
-        if (jugador.paRestantes < 1) {
-            console.warn('⚠️ PA insuficientes');
-            return false;
-        }
-
-        return true;
-    }
-
-    validateComprarTostadora(jugador, data) {
-        const { tipo } = data;
-
-        // Verificar si ya tiene la tostadora
-        if (jugador.tostadoras?.[tipo]) {
-            console.warn('⚠️ Ya tiene esta tostadora');
-            return false;
-        }
-
-        // Verificar dinero (las tostadoras cuestan según el tipo)
-        const costes = { 'A': 2000, 'B': 4000, 'E': 8000 };
-        const coste = costes[tipo] || 2000;
-
-        if (jugador.dinero < coste) {
-            console.warn('⚠️ Dinero insuficiente para comprar tostadora');
-            return false;
-        }
-
-        // Verificar PA
-        if (jugador.paRestantes < 1) {
-            console.warn('⚠️ PA insuficientes');
-            return false;
-        }
-
-        return true;
-    }
-
-    validateProcesarCafe(jugador, data) {
-        const { tipoGrano, tipoProceso, cantidad } = data;
-
-        // Verificar que tenga la tostadora
-        if (!jugador.tostadoras?.[tipoGrano]) {
-            console.warn('⚠️ No tiene tostadora para este tipo de grano');
-            return false;
-        }
-
-        // Verificar inventario de grano verde
-        const inventarioKey = `verde${tipoGrano}`;
-        const inventarioDisponible = jugador.inventario?.[inventarioKey] || 0;
-
-        if (inventarioDisponible < cantidad) {
-            console.warn('⚠️ Grano verde insuficiente');
-            return false;
-        }
-
-        // Verificar dinero para el procesamiento
-        const costeProceso = cantidad * 100; // Ejemplo: 100€ por saco
-        if (jugador.dinero < costeProceso) {
-            console.warn('⚠️ Dinero insuficiente para procesar');
-            return false;
-        }
-
-        // Verificar PA
-        if (jugador.paRestantes < 1) {
-            console.warn('⚠️ PA insuficientes');
-            return false;
-        }
-
-        return true;
-    }
-
-    validateCumplirContrato(jugador, data) {
-        const { contratoId } = data;
-
-        // Verificar que el contrato existe
-        const contrato = window.contratosDisponibles?.find(c => c.id === contratoId);
-
-        if (!contrato) {
-            console.warn('⚠️ Contrato no encontrado');
-            return false;
-        }
-
-        // Verificar inventario según requisitos del contrato
-        // (La validación detallada se hace en la función de cumplir contrato)
-
-        // Verificar PA
-        if (jugador.paRestantes < 1) {
-            console.warn('⚠️ PA insuficientes');
-            return false;
-        }
-
-        return true;
-    }
-
-    // ===================================
-    // CHECKSUM PARA DETECCIÓN DE DESINCRONIZACIÓN
+    // CHECKSUM PARA DETECCION DE DESINCRONIZACION
     // ===================================
 
     generateChecksum(gameState, jugadores) {
-        // Crear un hash simple del estado del juego
         const stateString = JSON.stringify({
-            ronda: gameState?.rondaActual,
-            dineros: jugadores?.map(j => j.dinero),
-            pvs: jugadores?.map(j => j.pv)
+            jugadorActual: gameState?.jugadorActual ?? 0,
+            paRestantes: (jugadores || []).map((jugador) => jugador?.paRestantes ?? 0),
+            pvs: (jugadores || []).map((jugador) => jugador?.puntosVictoria ?? 0),
+            ronda: gameState?.rondaActual ?? 0
         });
 
-        // Hash simple (en producción usar algo más robusto)
         let hash = 0;
-        for (let i = 0; i < stateString.length; i++) {
+        for (let i = 0; i < stateString.length; i += 1) {
             const char = stateString.charCodeAt(i);
             hash = ((hash << 5) - hash) + char;
-            hash = hash & hash; // Convert to 32bit integer
+            hash |= 0;
         }
 
         return hash.toString(16);
@@ -210,7 +55,7 @@ class GameSync {
         const localChecksum = this.generateChecksum(window.gameState, window.jugadores);
 
         if (localChecksum !== remoteChecksum) {
-            console.warn('⚠️ Checksums no coinciden - posible desincronización');
+            console.warn('⚠️ Checksums no coinciden - posible desincronizacion');
             console.log('Local:', localChecksum, 'Remoto:', remoteChecksum);
             return false;
         }
@@ -219,5 +64,4 @@ class GameSync {
     }
 }
 
-// Exportar globalmente
 window.GameSync = GameSync;

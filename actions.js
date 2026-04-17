@@ -30,7 +30,10 @@ function gastarPAyCambiarTurno(jugador, cantidad = 1) {
         addLog(`${jugador.nombre} ha gastado todos sus PA.`, 'info');
 
         if (todosJugadoresHanTerminado()) {
-            addLog("Todos los jugadores han terminado sus PA. Inicia una nueva ronda.", 'alerta');
+            const finalizo = verificarFinDePartida();
+            if (!finalizo) {
+                addLog("Todos los jugadores han terminado sus PA. Inicia una nueva ronda.", 'alerta');
+            }
             actualizarIU();
         } else {
             // Cambiar al siguiente jugador automáticamente
@@ -49,6 +52,366 @@ window.gastarPAyCambiarTurno = gastarPAyCambiarTurno;
 // Verificar si todos los jugadores han terminado sus PA
 function todosJugadoresHanTerminado() {
     return jugadores.every(j => j.paRestantes === 0);
+}
+
+// ===================================
+// FIN DE PARTIDA
+// ===================================
+
+function evaluarFinDePartida() {
+    if (!gameState.partidaIniciada || gameState.partidaFinalizada) {
+        return { finaliza: false };
+    }
+
+    if (window.rules?.evaluateGameEnd) {
+        const resultado = window.rules.evaluateGameEnd({
+            round: gameState.rondaActual,
+            maxRounds: gameState.maxRondas,
+            targetPV: gameState.objetivoPV,
+            targetContracts: gameState.objetivoContratos,
+            players: jugadores
+        });
+        if (!resultado?.finaliza) {
+            return { finaliza: false };
+        }
+        const jugadorDoble = resultado.jugadorDobleIndex !== null
+            ? jugadores[resultado.jugadorDobleIndex]
+            : null;
+        return {
+            finaliza: true,
+            motivo: resultado.motivo,
+            jugadorDoble
+        };
+    }
+
+    const maxRondas = Number.isFinite(gameState.maxRondas) ? gameState.maxRondas : null;
+    const objetivoPV = Number.isFinite(gameState.objetivoPV) ? gameState.objetivoPV : 0;
+    const objetivoContratos = Number.isFinite(gameState.objetivoContratos) ? gameState.objetivoContratos : 0;
+
+    const jugadoresConContratos = jugadores.filter(j => (j.contratosCompletados || 0) >= objetivoContratos);
+    const jugadoresConPV = jugadores.filter(j => j.puntosVictoria >= objetivoPV);
+
+    const condicionRonda = maxRondas && gameState.rondaActual >= maxRondas &&
+        (jugadoresConContratos.length > 0 || jugadoresConPV.length > 0);
+
+    const jugadorDoble = jugadores.find(
+        j => (j.contratosCompletados || 0) >= objetivoContratos && j.puntosVictoria >= objetivoPV
+    );
+
+    if (!condicionRonda && !jugadorDoble) {
+        return { finaliza: false };
+    }
+
+    return {
+        finaliza: true,
+        motivo: jugadorDoble ? 'doble' : 'ronda',
+        jugadorDoble: jugadorDoble || null
+    };
+}
+
+function determinarGanador() {
+    if (window.rules?.determineWinner) {
+        return window.rules.determineWinner(jugadores);
+    }
+    return jugadores.reduce((mejor, actual) => {
+        if (!mejor) return actual;
+        if (actual.puntosVictoria > mejor.puntosVictoria) return actual;
+        if (actual.puntosVictoria < mejor.puntosVictoria) return mejor;
+        if (actual.dinero > mejor.dinero) return actual;
+        if (actual.dinero < mejor.dinero) return mejor;
+        if ((actual.contratosCompletados || 0) > (mejor.contratosCompletados || 0)) return actual;
+        return mejor;
+    }, null);
+}
+
+async function finalizarPartida(detalle) {
+    if (gameState.partidaFinalizada) return;
+    gameState.partidaFinalizada = true;
+
+    const ganador = determinarGanador();
+
+    const motivoTexto = detalle?.motivo === 'doble'
+        ? 'Se cumplio la condicion doble (contratos + PV).'
+        : 'Se cumplio la condicion por ronda.';
+
+    addLog(`🏁 Fin de partida. ${motivoTexto}`, 'alerta');
+
+    actualizarIU();
+
+    mostrarModalFinPartida({
+        motivoTexto,
+        ganador
+    });
+}
+
+function verificarFinDePartida() {
+    const resultado = evaluarFinDePartida();
+    if (!resultado.finaliza) return false;
+    void finalizarPartida(resultado);
+    return true;
+}
+
+function mostrarModalFinPartida(detalle) {
+    const modal = document.getElementById('modalFinPartida');
+    const titulo = document.getElementById('modal-fin-titulo');
+    const motivo = document.getElementById('modal-fin-motivo');
+    const resumen = document.getElementById('modal-fin-resumen');
+    const btnCerrar = document.getElementById('modal-fin-cerrar');
+
+    if (!modal || !resumen || !btnCerrar || !motivo || !titulo) return;
+
+    titulo.textContent = 'Fin de partida';
+    motivo.textContent = detalle.motivoTexto || 'La partida ha terminado.';
+
+    const ganador = detalle.ganador;
+    const html = jugadores.map((j) => {
+        const esGanador = ganador && j.nombre === ganador.nombre;
+        return `
+            <div class="modal-fin-jugador ${esGanador ? 'ganador' : ''}">
+                <h4>${esGanador ? '🏆 ' : ''}${j.nombre}</h4>
+                <div>PV: ${j.puntosVictoria}</div>
+                <div>Contratos: ${j.contratosCompletados || 0}</div>
+                <div>Dinero: ${j.dinero.toFixed(0)}€</div>
+            </div>
+        `;
+    }).join('');
+
+    resumen.innerHTML = html;
+
+    btnCerrar.onclick = () => {
+        modal.classList.remove('mostrar');
+    };
+
+    modal.onclick = (e) => {
+        if (e.target === modal) {
+            modal.classList.remove('mostrar');
+        }
+    };
+
+    modal.classList.add('mostrar');
+}
+
+// ===================================
+// MERCADO Y EVENTOS DE RONDA
+// ===================================
+
+function obtenerIndiceDeterministico(max, semilla) {
+    if (max <= 0) return 0;
+    const seed = Math.abs((semilla * 9301 + 49297) % 233280);
+    return seed % max;
+}
+
+function seleccionarEventoRonda() {
+    if (!window.eventosRonda || window.eventosRonda.length === 0) {
+        gameState.eventoRonda = null;
+        gameState.modificadoresRonda = {};
+        return;
+    }
+
+    const semilla = gameState.rondaActual + (gameState.jugadorInicial * 7);
+    const indice = obtenerIndiceDeterministico(window.eventosRonda.length, semilla);
+    const evento = window.eventosRonda[indice];
+
+    gameState.eventoRonda = evento;
+    gameState.modificadoresRonda = evento?.efectos ? JSON.parse(JSON.stringify(evento.efectos)) : {};
+
+    if (evento) {
+        addLog(`📣 Evento de ronda: ${evento.nombre} — ${evento.descripcion}`, 'info');
+    }
+}
+
+function obtenerModificadorProduccion(tipoGrano) {
+    return gameState.modificadoresRonda?.produccion?.[tipoGrano] ?? 1;
+}
+
+function obtenerModificadorPrecioMercado() {
+    return gameState.modificadoresRonda?.precioMercado ?? 1;
+}
+
+function obtenerModificadorRendimientoIndustrial() {
+    return gameState.modificadoresRonda?.rendimientoIndustrial ?? 1;
+}
+
+function obtenerBonusPARonda() {
+    return gameState.modificadoresRonda?.bonusPA ?? 0;
+}
+
+function obtenerStockTotalPorVariedad(tipoGrano) {
+    return jugadores.reduce((total, j) => total + (j.inventario[`verde_${tipoGrano}`] || 0), 0);
+}
+
+function obtenerJugadoresConStock(tipoGrano) {
+    return jugadores.filter(j => (j.inventario[`verde_${tipoGrano}`] || 0) > 0).length;
+}
+
+function obtenerFactorOferta(tipoGrano, stockTotal) {
+    if (window.rules?.getOfferFactor) {
+        return window.rules.getOfferFactor(tipoGrano, stockTotal);
+    }
+    const tramos = {
+        A: [4, 8, 14],
+        B: [3, 6, 10],
+        E: [2, 4, 6]
+    };
+    const [bajo, medio, alto] = tramos[tipoGrano] || [4, 8, 12];
+
+    if (stockTotal <= bajo) return 1.15;
+    if (stockTotal <= medio) return 1.0;
+    if (stockTotal <= alto) return 0.85;
+    return 0.7;
+}
+
+function obtenerFactorRonda() {
+    if (window.rules?.getRoundFactor) {
+        return window.rules.getRoundFactor(gameState.rondaActual);
+    }
+    if (gameState.rondaActual >= 8) return 1.2;
+    if (gameState.rondaActual >= 5) return 1.1;
+    return 1.0;
+}
+
+function obtenerFactorCompetencia(tipoGrano) {
+    const jugadoresConStock = obtenerJugadoresConStock(tipoGrano);
+    if (window.rules?.getCompetitionFactor) {
+        return window.rules.getCompetitionFactor(jugadoresConStock);
+    }
+    if (jugadoresConStock >= 2) return 0.95;
+    if (jugadoresConStock === 1) return 1.05;
+    return 1.0;
+}
+
+function recalcularPreciosMercado() {
+    const precios = {};
+    [ROBUSTA, ARABICA, GEISHA].forEach((tipoGrano) => {
+        const base = variedades[tipoGrano].precioVentaEmergencia;
+        const stockTotal = obtenerStockTotalPorVariedad(tipoGrano);
+        const factorEvento = obtenerModificadorPrecioMercado();
+        const precio = window.rules?.computeMarketPrice
+            ? window.rules.computeMarketPrice({
+                basePrice: base,
+                stockTotal,
+                round: gameState.rondaActual,
+                playersWithStock: obtenerJugadoresConStock(tipoGrano),
+                eventFactor: factorEvento,
+                variety: tipoGrano
+            })
+            : Math.max(1, Math.round(base * factorEvento));
+        precios[tipoGrano] = precio;
+    });
+
+    gameState.preciosMercado = precios;
+}
+
+function obtenerPrecioMercado(tipoGrano) {
+    if (!gameState.preciosMercado || Object.keys(gameState.preciosMercado).length === 0) {
+        recalcularPreciosMercado();
+    }
+    const precio = gameState.preciosMercado?.[tipoGrano];
+    if (Number.isFinite(precio)) return precio;
+    return variedades[tipoGrano].precioVentaEmergencia;
+}
+
+function obtenerRendimientoEfectivo(proceso) {
+    if (!proceso) return 1;
+    const base = proceso.rendimiento ?? 1;
+    const esIndustrial = proceso === procesos.TOSTADO_INDUSTRIAL;
+    const modIndustrial = obtenerModificadorRendimientoIndustrial();
+    if (window.rules?.getEffectiveYield) {
+        return window.rules.getEffectiveYield(base, esIndustrial, modIndustrial);
+    }
+    return esIndustrial ? base * modIndustrial : base;
+}
+
+function actualizarPanelMercado() {
+    const precioA = document.getElementById('precio-mercado-A');
+    const precioB = document.getElementById('precio-mercado-B');
+    const precioE = document.getElementById('precio-mercado-E');
+
+    if (precioA) precioA.textContent = obtenerPrecioMercado(ROBUSTA);
+    if (precioB) precioB.textContent = obtenerPrecioMercado(ARABICA);
+    if (precioE) precioE.textContent = obtenerPrecioMercado(GEISHA);
+}
+
+function actualizarEventoUI() {
+    const contenedor = document.getElementById('evento-ronda');
+    const titulo = document.getElementById('evento-ronda-titulo');
+    const detalle = document.getElementById('evento-ronda-detalle');
+    const tarjetas = document.getElementById('eventos-tarjetas');
+
+    if (!contenedor || !titulo || !detalle || !tarjetas) return;
+
+    const eventoActivo = gameState.eventoRonda;
+    contenedor.classList.toggle('activo', !!eventoActivo);
+    titulo.textContent = 'Eventos de ronda';
+    detalle.textContent = eventoActivo ? `Activo: ${eventoActivo.nombre}` : 'Sin evento activo';
+
+    renderizarTarjetasEventos(tarjetas, eventoActivo);
+}
+
+function renderizarTarjetasEventos(contenedor, eventoActivo) {
+    if (!contenedor || !window.eventosRonda) return;
+    const activoId = eventoActivo?.id;
+
+    const tarjetasHTML = window.eventosRonda.map((evento) => {
+        const esActivo = evento.id === activoId;
+        const color = evento.color || '#6b6b6b';
+        const badge = evento.badge || 'EV';
+        const tags = construirTagsDesdeEfectos(evento.efectos);
+        const tagsHTML = tags.map((tag) => `<span class="evento-tag">${tag}</span>`).join('');
+        const activoHTML = esActivo ? '<span class="evento-tag evento-tag-activo">ACTIVO</span>' : '';
+
+        return `
+            <div class="evento-card ${esActivo ? 'activo' : ''}" style="--evento-color: ${color};">
+                <div class="evento-card-header">
+                    <div class="evento-badge">${badge}</div>
+                    <div>
+                        <div class="evento-card-titulo">${evento.nombre}</div>
+                        <div class="evento-card-descripcion">${evento.descripcion}</div>
+                    </div>
+                </div>
+                <div class="evento-card-tags">
+                    ${activoHTML}
+                    ${tagsHTML}
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    contenedor.innerHTML = tarjetasHTML;
+}
+
+function construirTagsDesdeEfectos(efectos) {
+    if (!efectos) return [];
+    const tags = [];
+
+    if (efectos.produccion) {
+        Object.keys(efectos.produccion).forEach((tipo) => {
+            const nombre = variedades[tipo]?.nombre || tipo;
+            const factor = formatearFactor(efectos.produccion[tipo]);
+            tags.push(`Producción ${nombre} x${factor}`);
+        });
+    }
+
+    if (efectos.precioMercado) {
+        tags.push(`Precio mercado x${formatearFactor(efectos.precioMercado)}`);
+    }
+
+    if (efectos.bonusPA) {
+        const bonus = efectos.bonusPA;
+        tags.push(`+${bonus} PA`);
+    }
+
+    if (efectos.rendimientoIndustrial) {
+        tags.push(`Rend. industrial x${formatearFactor(efectos.rendimientoIndustrial)}`);
+    }
+
+    return tags;
+}
+
+function formatearFactor(valor) {
+    if (!Number.isFinite(valor)) return valor;
+    const redondeado = Math.round(valor * 10) / 10;
+    return redondeado.toString();
 }
 
 // ===================================
@@ -79,6 +442,8 @@ function actualizarIU() {
     document.getElementById('dinero').textContent = jugador.dinero.toFixed(2);
     document.getElementById('pv').textContent = jugador.puntosVictoria;
     document.getElementById('pa-restantes').textContent = jugador.paRestantes;
+    const contratosEl = document.getElementById('contratos');
+    if (contratosEl) contratosEl.textContent = jugador.contratosCompletados || 0;
 
     // Actualizar paneles superiores y inventarios de AMBOS jugadores
     jugadores.forEach((j, idx) => {
@@ -285,6 +650,20 @@ function actualizarIU() {
 
     // Actualizar resumen de todos los jugadores
     actualizarResumenJugadores();
+    actualizarPanelMercado();
+    actualizarEventoUI();
+
+    // Bloquear acciones si la partida termino
+    if (gameState.partidaFinalizada) {
+        botonesAccion.forEach(btn => btn.setAttribute('disabled', 'disabled'));
+        if (btnIniciarRonda) {
+            btnIniciarRonda.textContent = 'Partida finalizada';
+            btnIniciarRonda.setAttribute('disabled', 'disabled');
+        }
+        if (btnPasarTurno) {
+            btnPasarTurno.setAttribute('disabled', 'disabled');
+        }
+    }
 }
 
 // Función para actualizar el resumen de jugadores
@@ -311,7 +690,7 @@ function actualizarResumenJugadores() {
                     </span>
                 </div>
                 <div style="font-size: 0.9em; margin-top: 5px; color: #555;">
-                    💰 ${j.dinero.toFixed(0)}€ | ⭐ ${j.puntosVictoria} PV
+                    💰 ${j.dinero.toFixed(0)}€ | ⭐ ${j.puntosVictoria} PV | 📄 ${j.contratosCompletados || 0} contratos
                 </div>
             </div>
         `;
@@ -338,6 +717,10 @@ function iniciarJuego() {
 
 async function pasarTurno() {
     console.log("pasarTurno llamado");
+    if (gameState.partidaFinalizada) {
+        await mostrarAlerta('La partida ya ha terminado.', 'info');
+        return;
+    }
     const jugador = obtenerJugadorActual();
 
     if (jugador.paRestantes < 1) {
@@ -358,6 +741,10 @@ window.pasarTurno = pasarTurno;
 
 async function iniciarRonda() {
     console.log('🎮 iniciarRonda() LLAMADA');
+    if (gameState.partidaFinalizada) {
+        await mostrarAlerta('La partida ya ha terminado.', 'info', 'Partida finalizada');
+        return;
+    }
     console.log('📊 Estado antes:', {
         partidaIniciada: gameState.partidaIniciada,
         ronda: gameState.rondaActual,
@@ -371,12 +758,17 @@ async function iniciarRonda() {
     if (!gameState.partidaIniciada) {
         console.log('✅ Primera ronda - inicializando juego');
         gameState.partidaIniciada = true;
+        gameState.partidaFinalizada = false;
         gameState.rondaActual = 1;
         gameState.jugadorActual = 0;
         gameState.jugadorInicial = 0;
 
+        seleccionarEventoRonda();
+        recalcularPreciosMercado();
+
+        const bonusPA = obtenerBonusPARonda();
         // Dar PA a todos los jugadores
-        jugadores.forEach(j => j.paRestantes = 3);
+        jugadores.forEach(j => j.paRestantes = 3 + bonusPA);
         console.log('✅ PA asignados:', jugadores.map(j => `${j.nombre}: ${j.paRestantes}`));
 
         if (btnIniciar) btnIniciar.textContent = textoNuevaRonda;
@@ -426,15 +818,24 @@ async function iniciarRonda() {
         if (!confirmar) return;
     }
 
+    if (verificarFinDePartida()) {
+        return;
+    }
+
     gameState.rondaActual++;
 
     // Alternar jugador inicial
     gameState.jugadorInicial = (gameState.jugadorInicial + 1) % jugadores.length;
     gameState.jugadorActual = gameState.jugadorInicial;
 
+    seleccionarEventoRonda();
+    recalcularPreciosMercado();
+
+    const bonusPA = obtenerBonusPARonda();
+
     // Dar PA a todos los jugadores y aplicar mantenimiento
     jugadores.forEach(jugador => {
-        jugador.paRestantes = 3;
+        jugador.paRestantes = 3 + bonusPA;
         pagarMantenimiento(jugador);
         avanzarCultivos(jugador);
     });
@@ -470,10 +871,13 @@ function avanzarCultivos(jugador) {
                     const nombreProceso = tipoProceso === 'tostado_artesanal' ? 'Café Premium' : 'Café Comercial';
                     addLog(`Procesamiento completado: +${parcela.produccionSacos} sacos de ${nombreVariedad} ${nombreProceso}`, 'ganancia');
                 } else {
-                    jugador.inventario[`verde_${parcela.tipo}`] += parcela.produccionSacos;
+                    const modificador = obtenerModificadorProduccion(parcela.tipo);
+                    const produccionFinal = Math.max(1, Math.round(parcela.produccionSacos * modificador));
+                    jugador.inventario[`verde_${parcela.tipo}`] += produccionFinal;
                     const nombreVariedad = variedades[parcela.tipo].nombre;
-                    addLog(`Cosecha lista: ${nombreVariedad} +${parcela.produccionSacos} sacos.`, 'cosecha');
-                    console.log(`COSECHA LISTA! ${nombreVariedad}: +${parcela.produccionSacos} sacos.`);
+                    const detalleMod = modificador !== 1 ? ` (x${modificador})` : '';
+                    addLog(`Cosecha lista: ${nombreVariedad} +${produccionFinal} sacos${detalleMod}.`, 'cosecha');
+                    console.log(`COSECHA LISTA! ${nombreVariedad}: +${produccionFinal} sacos${detalleMod}.`);
                 }
             } else {
                 nuevasParcelas.push(parcela);
@@ -548,7 +952,7 @@ function pagarMantenimiento(jugador) {
 
         if (sacosVenderTipo > 0 && jugador.inventario[`verde_${tipoGrano}`] >= sacosVenderTipo) {
             jugador.inventario[`verde_${tipoGrano}`] -= sacosVenderTipo;
-            const precioNormal = variedades[tipoGrano].precioVentaEmergencia;
+            const precioNormal = obtenerPrecioMercado(tipoGrano);
             const precioForzado = Math.floor(precioNormal * 0.5);
             const ganancia = sacosVenderTipo * precioForzado;
             dineroRecibido += ganancia;
@@ -600,7 +1004,7 @@ async function plantar(tipoGrano) {
 async function venderMercadoLocal(tipoGrano) {
     const jugador = obtenerJugadorActual();
     const inventarioKey = `verde_${tipoGrano}`;
-    const precioUnitario = variedades[tipoGrano].precioVentaEmergencia;
+    const precioUnitario = obtenerPrecioMercado(tipoGrano);
     const cantidadVender = jugador.inventario[inventarioKey];
 
     if (jugador.paRestantes < 1) {
@@ -643,7 +1047,7 @@ async function abrirModalVenta(tipoGrano) {
     tipoVentaActual = tipoGrano;
     const inventarioKey = `verde_${tipoGrano}`;
     const stock = jugador.inventario[inventarioKey];
-    const precioUnitario = variedades[tipoGrano].precioVentaEmergencia;
+    const precioUnitario = obtenerPrecioMercado(tipoGrano);
 
     if (stock <= 0) {
         await mostrarAlerta("No tienes grano disponible para vender.", 'info');
@@ -681,7 +1085,7 @@ async function ejecutarVenta() {
     const select = document.getElementById('cantidadVenta');
     const cantidad = parseInt(select.value);
     const inventarioKey = `verde_${tipoVentaActual}`;
-    const precioUnitario = variedades[tipoVentaActual].precioVentaEmergencia;
+    const precioUnitario = obtenerPrecioMercado(tipoVentaActual);
 
     if (jugador.paRestantes < 1) {
         await mostrarAlerta("¡No tienes PA suficientes para vender!", 'advertencia');
@@ -833,7 +1237,7 @@ function actualizarCosteTostadoModal() {
     }
     const cantidad = Math.min(maxPermitido, parseInt(inputCantidad.value, 10) || 0);
     const coste = cantidad * proceso.costeProcesado;
-    const rendimiento = proceso.rendimiento ?? 1;
+    const rendimiento = obtenerRendimientoEfectivo(proceso);
     const produccion = cantidad ? Math.max(1, Math.round(cantidad * rendimiento)) : 0;
     document.getElementById('modal-tostado-coste').textContent = `${coste.toFixed(2)} €`;
     document.getElementById('modal-tostado-produccion').textContent = cantidad

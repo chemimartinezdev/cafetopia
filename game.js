@@ -18,6 +18,13 @@ window.GEISHA = GEISHA;
 const gameState = {
     rondaActual: 0,
     partidaIniciada: false,
+    partidaFinalizada: false,
+    maxRondas: 8, // Provisional
+    objetivoPV: 20,
+    objetivoContratos: 8,
+    preciosMercado: {}, // Se recalcula al inicio de cada ronda
+    eventoRonda: null,
+    modificadoresRonda: {},
     precioBaseMercado: 100, // Precio base inicial por saco (Nivel A)
     costeAlmacenamiento: 50, // Coste por saco no vendido/procesado
     puntosVictoriaGanancia: 1, // 1 PV por cada unidad de beneficio (ej. 1000€)
@@ -36,6 +43,7 @@ let jugadores = [
         nombre: "Chemi",
         dinero: 5000,
         puntosVictoria: 0,
+        contratosCompletados: 0,
         paRestantes: 0,
         inventario: {
             verde_A: 0, // Grano Verde Nivel A (Robusta)
@@ -67,6 +75,7 @@ let jugadores = [
         nombre: "Pablo",
         dinero: 5000,
         puntosVictoria: 0,
+        contratosCompletados: 0,
         paRestantes: 0,
         inventario: {
             verde_A: 0,
@@ -180,4 +189,55 @@ const procesos = {
     }
 };
 //    CERTIFICADO: { nombre: "Certificado (Extra)", costeInversion: 2000, tiempoProcesado: 1, multiplicadorPrecio: 1.2 }
+
+window.procesos = procesos;
+
+// ===================================
+// EVENTOS DE RONDA
+// ===================================
+
+const eventosRonda = [
+    {
+        id: 'plagas',
+        nombre: 'Plagas',
+        descripcion: '-30% produccion de Robusta esta ronda',
+        badge: 'PL',
+        color: '#c05b5b',
+        efectos: { produccion: { [ROBUSTA]: 0.7 } }
+    },
+    {
+        id: 'lluvias',
+        nombre: 'Lluvias',
+        descripcion: '+20% produccion de Arábica esta ronda',
+        badge: 'LL',
+        color: '#4a90a4',
+        efectos: { produccion: { [ARABICA]: 1.2 } }
+    },
+    {
+        id: 'pico_demanda',
+        nombre: 'Pico de demanda',
+        descripcion: '+40% precio de venta esta ronda',
+        badge: 'PD',
+        color: '#d18b2a',
+        efectos: { precioMercado: 1.4 }
+    },
+    {
+        id: 'festival',
+        nombre: 'Festival',
+        descripcion: '+1 PA para todos esta ronda',
+        badge: 'FV',
+        color: '#6f8f4e',
+        efectos: { bonusPA: 1 }
+    },
+    {
+        id: 'huelga',
+        nombre: 'Huelga',
+        descripcion: '-50% rendimiento del tostado industrial esta ronda',
+        badge: 'HG',
+        color: '#6b6b6b',
+        efectos: { rendimientoIndustrial: 0.5 }
+    }
+];
+
+window.eventosRonda = eventosRonda;
 

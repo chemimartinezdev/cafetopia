@@ -214,6 +214,7 @@ async function intentarCumplirContratoInterno(contratoId) {
   jugador.inventario[inventarioKey] -= contrato.cantidadRequerida;
   jugador.dinero += contrato.pago;
   jugador.puntosVictoria += contrato.prestigio;
+  jugador.contratosCompletados = (jugador.contratosCompletados || 0) + 1;
 
   // Al acceder a variedades, usamos directamente contrato.grano ('A', 'B' o 'E')
   const infoVariedad = variedades[contrato.grano];
@@ -332,7 +333,9 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   jugador.dinero -= costeTotal;
   jugador.inventario[inventarioVerdeKey] -= cantidad;
 
-  const rendimiento = proceso.rendimiento ?? 1;
+  const rendimiento = typeof obtenerRendimientoEfectivo === 'function'
+    ? obtenerRendimientoEfectivo(proceso)
+    : (proceso.rendimiento ?? 1);
   const produccionSacos = Math.max(1, Math.round(cantidad * rendimiento));
 
   const baseKey = tipoProceso === 'TOSTADO_ARTESANAL' ? 'tostado_artesanal' : 'tostado_industrial';

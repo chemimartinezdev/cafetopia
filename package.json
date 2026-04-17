@@ -4,7 +4,13 @@
   "description": "Juego de mesa multijugador de café",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node tests/run-tests.js",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "vitest": "^1.6.0",
+    "@playwright/test": "^1.46.0"
   },
   "dependencies": {
     "express": "^4.18.2",
