@@ -26,6 +26,15 @@ Esto no es una mecánica nueva, es una restricción de diseño que debería apli
 - Sustituir el precio de mercado encadenado por una **tabla de precio por tramo de stock** (ronda × oferta), precalculada, en vez de multiplicar factores en caliente. Esto además es más fácil de imprimir en una carta o tablero físico.
 - Auditar todos los `.toFixed()` del código: si existen para "disimular" que el resultado no es entero, es señal de que la fórmula subyacente está mal pensada para mesa, no solo mal formateada.
 
+**Caso de estudio ya implementado: almacenamiento y silos (`game.js:158-167`, `actions.js:895-960` y `1282-1321`)**
+
+Este sistema ya existe y es, en general, un buen ejemplo de "cómo debería ser" el resto del juego:
+- Capacidad base gratis: 20 sacos. Cada silo cuesta 2500€ + 1 PA y añade +15 sacos, con un límite de 5 silos por jugador (máx. 95 sacos). Todo en enteros, sin fórmulas encadenadas — exactamente el patrón a imitar en el resto del motor.
+- Solo cuenta el grano verde del inventario, no el café ya procesado.
+- Al pasarte de capacidad hay dos tramos: exceso de 1-10 sacos paga una tarifa ("Don Miguel") proporcional por variedad; más de 10 sacos de exceso dispara venta forzada.
+
+El único punto que rompe la regla de "sin fórmulas complejas en mesa" está en el cálculo de esa tarifa por exceso: reparte el exceso proporcionalmente entre variedades con `cantidad / sacosTotal` y luego `Math.ceil(exceso * proporcion)` por cada una. El resultado final es entero (gracias al `Math.ceil`), pero el *cálculo* requiere una división y varios redondeos encadenados — nada que un jugador quiera hacer a mano con fichas en la mesa. Si esto pasa a físico, mejor sustituirlo por una regla directa, por ejemplo: "el exceso se paga con los sacos que tú elijas quitar/pagar, sin reparto proporcional automático" (delegar la decisión al jugador en vez de calcularla), o una tabla fija de coste por saco de exceso independiente de la mezcla de variedades.
+
 ---
 
 ## Ideas nuevas (todas ya pensadas en enteros / tablas, no en fórmulas)
