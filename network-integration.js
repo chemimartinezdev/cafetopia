@@ -325,13 +325,28 @@ async function executeActionLocally(actionType, actionData) {
 
 async function aplicarAccionRecibida(message) {
     const { actionType, actionData, snapshot } = message;
+    const emisorIndice = gameNetwork.isHost ? 1 : 0;
+    const emisorEsHost = !gameNetwork.isHost;
+
+    if (gameSync && !gameSync.validateAction(actionType, actionData, emisorIndice, emisorEsHost)) {
+        await mostrarAlerta(
+            'Tu oponente ha intentado una accion invalida. Se ha ignorado para proteger la partida.',
+            'error',
+            'Accion rechazada'
+        );
+        return;
+    }
 
     gameNetwork.isActionInitiator = false;
     await executeActionLocally(actionType, actionData);
     gameNetwork.isActionInitiator = true;
 
-    if (snapshot?.checksum && gameSync) {
-        gameSync.verifyChecksum(snapshot.checksum);
+    if (snapshot?.checksum && gameSync && !gameSync.verifyChecksum(snapshot.checksum)) {
+        await mostrarAlerta(
+            'Se ha detectado una desincronizacion con tu oponente. Recarga la pagina para evitar inconsistencias en la partida.',
+            'error',
+            'Desincronizacion detectada'
+        );
     }
 
     setTimeout(() => {

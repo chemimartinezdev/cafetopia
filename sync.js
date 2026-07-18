@@ -1,5 +1,7 @@
 // sync.js - Validacion y sincronizacion de acciones del juego
 
+(function (global) {
+
 class GameSync {
     constructor(networkInstance) {
         this.network = networkInstance;
@@ -9,24 +11,24 @@ class GameSync {
     // VALIDACION DE ACCIONES
     // ===================================
 
-    validateAction(actionType, actionData, playerIndex) {
-        if (!window.rules?.validateAction) {
+    validateAction(actionType, actionData, playerIndex, isActorHost = !!this.network?.isHost) {
+        if (!global.rules?.validateAction) {
             console.warn('⚠️ rules.validateAction no disponible');
             return true;
         }
 
         const context = {
-            contracts: window.contratosDisponibles || [],
-            gameState: window.gameState || {},
-            isHost: !!this.network?.isHost,
+            contracts: global.contratosDisponibles || [],
+            gameState: global.gameState || {},
+            isHost: !!isActorHost,
             playerIndex,
-            players: window.jugadores || [],
-            processes: window.procesos || {},
-            roasterCosts: window.costeTostadoras || {},
-            varieties: window.variedades || {}
+            players: global.jugadores || [],
+            processes: global.procesos || {},
+            roasterCosts: global.costeTostadoras || {},
+            varieties: global.variedades || {}
         };
 
-        return window.rules.validateAction(actionType, actionData, context);
+        return global.rules.validateAction(actionType, actionData, context);
     }
 
     // ===================================
@@ -35,8 +37,12 @@ class GameSync {
 
     generateChecksum(gameState, jugadores) {
         const stateString = JSON.stringify({
+            activos: (jugadores || []).map((jugador) => jugador?.activos ?? {}),
+            dinero: (jugadores || []).map((jugador) => jugador?.dinero ?? 0),
+            inventario: (jugadores || []).map((jugador) => jugador?.inventario ?? {}),
             jugadorActual: gameState?.jugadorActual ?? 0,
             paRestantes: (jugadores || []).map((jugador) => jugador?.paRestantes ?? 0),
+            parcelas: (jugadores || []).map((jugador) => jugador?.parcelas ?? []),
             pvs: (jugadores || []).map((jugador) => jugador?.puntosVictoria ?? 0),
             ronda: gameState?.rondaActual ?? 0
         });
@@ -52,7 +58,7 @@ class GameSync {
     }
 
     verifyChecksum(remoteChecksum) {
-        const localChecksum = this.generateChecksum(window.gameState, window.jugadores);
+        const localChecksum = this.generateChecksum(global.gameState, global.jugadores);
 
         if (localChecksum !== remoteChecksum) {
             console.warn('⚠️ Checksums no coinciden - posible desincronizacion');
@@ -64,4 +70,12 @@ class GameSync {
     }
 }
 
-window.GameSync = GameSync;
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = GameSync;
+}
+
+if (global) {
+    global.GameSync = GameSync;
+}
+
+})(typeof window !== 'undefined' ? window : globalThis);
