@@ -13,7 +13,19 @@
       "Bash(netsh advfirewall firewall add rule:*)",
       "Bash(openssl req:*)",
       "Bash(dir:*)",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(git branch *)",
+      "Bash(git rebase *)",
+      "Bash(git stash *)",
+      "Bash(git push *)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(node --test tests/)",
+      "Bash(npm test *)",
+      "Bash(npx playwright *)",
+      "PowerShell(npx playwright test tests/e2e/game.spec.js 2>&1)",
+      "PowerShell(npm install 2>&1)",
+      "PowerShell(npx playwright install chromium 2>&1)"
     ]
   }
 }
