@@ -319,7 +319,7 @@ function obtenerRendimientoEfectivo(proceso) {
     if (window.rules?.getEffectiveYield) {
         return window.rules.getEffectiveYield(base, esIndustrial, modIndustrial);
     }
-    return esIndustrial ? base * modIndustrial : base;
+    return esIndustrial ? Math.round(base * modIndustrial) : base;
 }
 
 function actualizarPanelMercado() {
@@ -439,7 +439,7 @@ function actualizarIU() {
 
     const rondaEl = document.getElementById('ronda-actual');
     if (rondaEl) rondaEl.textContent = gameState.rondaActual;
-    document.getElementById('dinero').textContent = jugador.dinero.toFixed(2);
+    document.getElementById('dinero').textContent = jugador.dinero.toFixed(0);
     document.getElementById('pv').textContent = jugador.puntosVictoria;
     document.getElementById('pa-restantes').textContent = jugador.paRestantes;
     const contratosEl = document.getElementById('contratos');
@@ -1067,12 +1067,12 @@ async function abrirModalVenta(tipoGrano) {
         select.appendChild(opt);
     }
 
-    document.getElementById('modal-ganancia-estimada').textContent = (1 * precioUnitario).toFixed(2) + ' €';
+    document.getElementById('modal-ganancia-estimada').textContent = (1 * precioUnitario) + ' €';
 
     select.onchange = () => {
         const cantidad = parseInt(select.value);
         const ganancia = cantidad * precioUnitario;
-        document.getElementById('modal-ganancia-estimada').textContent = ganancia.toFixed(2) + ' €';
+        document.getElementById('modal-ganancia-estimada').textContent = ganancia + ' €';
     };
 }
 
@@ -1239,7 +1239,7 @@ function actualizarCosteTostadoModal() {
     const coste = cantidad * proceso.costeProcesado;
     const rendimiento = obtenerRendimientoEfectivo(proceso);
     const produccion = cantidad ? Math.max(1, Math.round(cantidad * rendimiento)) : 0;
-    document.getElementById('modal-tostado-coste').textContent = `${coste.toFixed(2)} €`;
+    document.getElementById('modal-tostado-coste').textContent = `${coste} €`;
     document.getElementById('modal-tostado-produccion').textContent = cantidad
         ? `${produccion} sacos (${metodo === 'TOSTADO_ARTESANAL' ? 'premium' : 'comerciales'})`
         : '--';
@@ -1347,11 +1347,11 @@ function animarCambioDinero(valorInicial, valorFinal, duracion = 2000) {
     const actualizarValor = (ahora) => {
         const progreso = Math.min((ahora - inicio) / duracion, 1);
         const valor = valorInicial + (valorFinal - valorInicial) * progreso;
-        dineroEl.textContent = valor.toFixed(2);
+        dineroEl.textContent = Math.round(valor);
         if (progreso < 1) {
             dineroEl._animFrame = requestAnimationFrame(actualizarValor);
         } else {
-            dineroEl.textContent = valorFinal.toFixed(2);
+            dineroEl.textContent = valorFinal;
             dineroEl.classList.remove('dinero-animando');
             dineroEl._animFrame = null;
         }

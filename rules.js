@@ -33,6 +33,75 @@
         return 1.0;
     }
 
+    // Tramos discretos que alimentan la tabla precalculada: no son "todas las rondas
+    // posibles" sino los puntos donde getRoundFactor/getCompetitionFactor cambian de valor.
+    const OFFER_TRAMOS = ['bajo', 'medio', 'alto', 'sobreoferta'];
+    const ROUND_TRAMOS = [1, 5, 8];
+    const COMPETITION_TRAMOS = [0, 1, 2];
+
+    function getOfferFactorByTramo(variety, tramo) {
+        const limites = { A: [4, 8, 14], B: [3, 6, 10], E: [2, 4, 6] };
+        const [bajo] = limites[variety] || [4, 8, 12];
+        // getOfferFactor solo depende del tramo en el que cae stockTotal, no del valor
+        // exacto; stockTotal=bajo siempre reproduce el tramo "bajo" y así sucesivamente.
+        const stockPorTramo = { bajo: 0, medio: bajo + 1, alto: (limites[variety] || [4, 8, 12])[1] + 1, sobreoferta: (limites[variety] || [4, 8, 12])[2] + 1 };
+        return getOfferFactor(variety, stockPorTramo[tramo]);
+    }
+
+    // Tabla de multiplicador combinado (oferta x ronda x competencia), independiente
+    // del basePrice y del evento. Se consulta en tiempo de juego en vez de encadenar
+    // multiplicaciones: es la version "carta/tablero" de la formula de diseño de arriba.
+    function buildMarketMultiplierTable(variety) {
+        const table = {};
+        OFFER_TRAMOS.forEach((offerTramo) => {
+            table[offerTramo] = {};
+            ROUND_TRAMOS.forEach((round) => {
+                table[offerTramo][round] = {};
+                COMPETITION_TRAMOS.forEach((playersWithStock) => {
+                    const offer = getOfferFactorByTramo(variety, offerTramo);
+                    const roundFactor = getRoundFactor(round);
+                    const competition = getCompetitionFactor(playersWithStock);
+                    table[offerTramo][round][playersWithStock] = offer * roundFactor * competition;
+                });
+            });
+        });
+        return table;
+    }
+
+    function getOfferTramo(variety, stockTotal) {
+        const limites = { A: [4, 8, 14], B: [3, 6, 10], E: [2, 4, 6] };
+        const [bajo, medio, alto] = limites[variety] || [4, 8, 12];
+        if (stockTotal <= bajo) return 'bajo';
+        if (stockTotal <= medio) return 'medio';
+        if (stockTotal <= alto) return 'alto';
+        return 'sobreoferta';
+    }
+
+    function getRoundTramo(round) {
+        if (round >= 8) return 8;
+        if (round >= 5) return 5;
+        return 1;
+    }
+
+    function getCompetitionTramo(playersWithStock) {
+        if (playersWithStock >= 2) return 2;
+        if (playersWithStock === 1) return 1;
+        return 0;
+    }
+
+    const marketMultiplierTableCache = {};
+
+    function getMarketMultiplier(variety, stockTotal, round, playersWithStock) {
+        if (!marketMultiplierTableCache[variety]) {
+            marketMultiplierTableCache[variety] = buildMarketMultiplierTable(variety);
+        }
+        const table = marketMultiplierTableCache[variety];
+        const offerTramo = getOfferTramo(variety, stockTotal);
+        const roundTramo = getRoundTramo(round);
+        const competitionTramo = getCompetitionTramo(playersWithStock);
+        return table[offerTramo][roundTramo][competitionTramo];
+    }
+
     function computeMarketPrice(params) {
         const basePrice = params.basePrice ?? 0;
         const stockTotal = params.stockTotal ?? 0;
@@ -41,17 +110,15 @@
         const eventFactor = Number.isFinite(params.eventFactor) ? params.eventFactor : 1;
         const variety = params.variety;
 
-        const offer = getOfferFactor(variety, stockTotal);
-        const roundFactor = getRoundFactor(round);
-        const competition = getCompetitionFactor(playersWithStock);
+        const multiplier = getMarketMultiplier(variety, stockTotal, round, playersWithStock);
 
-        return Math.max(1, Math.round(basePrice * offer * roundFactor * competition * eventFactor));
+        return Math.max(1, Math.round(basePrice * multiplier * eventFactor));
     }
 
     function getEffectiveYield(baseYield, isIndustrial, industrialModifier) {
         const base = Number.isFinite(baseYield) ? baseYield : 1;
         const modifier = Number.isFinite(industrialModifier) ? industrialModifier : 1;
-        return isIndustrial ? base * modifier : base;
+        return isIndustrial ? Math.round(base * modifier) : base;
     }
 
     function getPV(player) {
@@ -236,6 +303,8 @@
         getContracts,
         getEffectiveYield,
         getInventoryKey,
+        buildMarketMultiplierTable,
+        getMarketMultiplier,
         getMoney,
         getOfferFactor,
         getPV,

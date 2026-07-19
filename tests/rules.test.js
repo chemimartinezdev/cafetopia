@@ -8,6 +8,7 @@ const {
     evaluateGameEnd,
     getCompetitionFactor,
     getEffectiveYield,
+    getMarketMultiplier,
     getOfferFactor,
     getRoundFactor
 } = rules;
@@ -53,6 +54,29 @@ test('aplica factor de evento', () => {
     assert.equal(precio, 153);
 });
 
+test('getMarketMultiplier consulta una tabla precalculada, no una formula en caliente', () => {
+    const varieties = ['A', 'B', 'E'];
+    const stocks = [0, 3, 5, 7, 9, 12, 20];
+    const rounds = [1, 4, 5, 7, 8, 10];
+    const competitions = [0, 1, 2, 3];
+
+    varieties.forEach((variety) => {
+        stocks.forEach((stockTotal) => {
+            rounds.forEach((round) => {
+                competitions.forEach((playersWithStock) => {
+                    const offer = getOfferFactor(variety, stockTotal);
+                    const roundFactor = getRoundFactor(round);
+                    const competition = getCompetitionFactor(playersWithStock);
+                    const expected = offer * roundFactor * competition;
+
+                    const actual = getMarketMultiplier(variety, stockTotal, round, playersWithStock);
+                    assert.equal(actual, expected);
+                });
+            });
+        });
+    });
+});
+
 test('no baja de 1', () => {
     const precio = computeMarketPrice({
         basePrice: 1,
@@ -67,12 +91,19 @@ test('no baja de 1', () => {
 });
 
 test('aplica modificador industrial', () => {
-    assert.equal(getEffectiveYield(1.25, true, 0.5), 0.625);
+    assert.equal(getEffectiveYield(1.25, true, 0.5), 1);
     assert.equal(getEffectiveYield(1.0, false, 0.5), 1.0);
 });
 
 test('usa 1 como base si el rendimiento es invalido', () => {
-    assert.equal(getEffectiveYield(undefined, true, 0.5), 0.5);
+    assert.equal(getEffectiveYield(undefined, true, 0.5), 1);
+});
+
+test('getEffectiveYield siempre devuelve un entero, incluso con base impar y modificador 0.5', () => {
+    assert.equal(getEffectiveYield(3, true, 0.5), 2);
+    assert.equal(Number.isInteger(getEffectiveYield(3, true, 0.5)), true);
+    assert.equal(Number.isInteger(getEffectiveYield(7, true, 0.5)), true);
+    assert.equal(Number.isInteger(getEffectiveYield(5, true, 1.15)), true);
 });
 
 test('finaliza por ronda si se cumple PV o contratos', () => {

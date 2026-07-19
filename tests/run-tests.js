@@ -119,8 +119,15 @@ run('computeMarketPrice no baja de 1', () => {
 });
 
 run('getEffectiveYield aplica modificador industrial', () => {
-    assert.equal(rules.getEffectiveYield(1.25, true, 0.5), 0.625);
+    assert.equal(rules.getEffectiveYield(1.25, true, 0.5), 1);
     assert.equal(rules.getEffectiveYield(1.0, false, 0.5), 1.0);
+});
+
+run('getEffectiveYield siempre devuelve un entero', () => {
+    assert.equal(rules.getEffectiveYield(3, true, 0.5), 2);
+    assert.equal(Number.isInteger(rules.getEffectiveYield(3, true, 0.5)), true);
+    assert.equal(Number.isInteger(rules.getEffectiveYield(7, true, 0.5)), true);
+    assert.equal(Number.isInteger(rules.getEffectiveYield(5, true, 1.15)), true);
 });
 
 run('evaluateGameEnd finaliza por ronda si se cumple PV o contratos', () => {
