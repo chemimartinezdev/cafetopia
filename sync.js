@@ -18,6 +18,7 @@ class GameSync {
         }
 
         const context = {
+            almacenamientoConfig: global.almacenamientoConfig || {},
             contracts: global.contratosDisponibles || [],
             gameState: global.gameState || {},
             isHost: !!isActorHost,

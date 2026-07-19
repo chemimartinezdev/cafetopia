@@ -98,6 +98,9 @@ function mostrarLobby() {
                     <button onclick="unirsePartida()" style="width: 100%; padding: 15px; margin: 10px 0; font-size: 16px; cursor: pointer;">
                         Unirse a Partida
                     </button>
+                    <button onclick="iniciarModoBot()" style="width: 100%; padding: 15px; margin: 10px 0; font-size: 16px; cursor: pointer;">
+                        Jugar contra el Bot
+                    </button>
                 </div>
                 <div id="lobby-espera" style="display: none;">
                     <h3>Esperando jugador...</h3>
@@ -160,6 +163,41 @@ function iniciarModoLocal() {
     }
 
     alert('Modo local activado. Ambos jugadores comparten el mismo teclado.');
+}
+
+function iniciarModoBot() {
+    const niveles = {
+        '1': 'muy_facil',
+        '2': 'facil',
+        '3': 'medio',
+        '4': 'dificil',
+        '5': 'muy_dificil'
+    };
+    const etiquetas = '1) Muy facil\n2) Facil\n3) Medio\n4) Dificil\n5) Muy dificil';
+    const eleccion = prompt(`Elige la dificultad del bot:\n${etiquetas}`, '3');
+    if (!eleccion) return;
+
+    const nivel = niveles[eleccion.trim()];
+    if (!nivel) {
+        alert('Dificultad no reconocida. Usa un numero del 1 al 5.');
+        return;
+    }
+
+    gameNetwork.gameMode = 'local';
+    gameNetwork.isActionInitiator = true;
+    ocultarLobby();
+
+    if (typeof window.iniciarJuego === 'function') {
+        window.iniciarJuego();
+    }
+
+    if (window.jugadores?.[1]) {
+        window.jugadores[1].nombre = `Bot (${nivel.replace('_', ' ')})`;
+    }
+
+    window.activarBot?.(1, nivel);
+
+    alert(`Bot activado en dificultad "${nivel.replace('_', ' ')}". Juegas contra el en modo local.`);
 }
 
 function crearPartida() {
@@ -299,6 +337,10 @@ async function executeActionLocally(actionType, actionData) {
 
             case 'CUMPLIR_CONTRATO':
                 await funciones.intentarCumplirContrato?.(actionData.contratoId);
+                return true;
+
+            case 'COMPRAR_SILO':
+                await funciones.comprarSilo?.();
                 return true;
 
             case 'PASAR_TURNO':
@@ -471,6 +513,7 @@ window.actualizarIU = function actualizarIURed() {
 window.networkAction = networkAction;
 window.initializeNetwork = initializeNetwork;
 window.iniciarModoLocal = iniciarModoLocal;
+window.iniciarModoBot = iniciarModoBot;
 window.crearPartida = crearPartida;
 window.unirsePartida = unirsePartida;
 window.copiarCodigo = copiarCodigo;

@@ -17,6 +17,7 @@ function guardarFuncionesOriginales() {
     funcionesOriginales.confirmarCumplirContrato = window.confirmarCumplirContrato; // Función con alertas
     funcionesOriginales.pasarTurno = window.pasarTurno;
     funcionesOriginales.iniciarRonda = window.iniciarRonda;
+    funcionesOriginales.comprarSilo = window.comprarSilo;
     
     console.log('✅ Funciones originales guardadas:', Object.keys(funcionesOriginales));
 }
@@ -230,6 +231,18 @@ async function pasarTurnoWrapper() {
     return await networkAction('PASAR_TURNO', {});
 }
 
+async function comprarSiloWrapper() {
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        const fnSilo = obtenerFuncionOriginal('comprarSilo');
+        if (typeof fnSilo === 'function') {
+            return await fnSilo();
+        }
+        return;
+    }
+
+    return await networkAction('COMPRAR_SILO', {});
+}
+
 async function iniciarRondaWrapper() {
     console.log('🔄 iniciarRondaWrapper() llamado');
     console.log('📡 gameNetwork:', gameNetwork ? `modo: ${gameNetwork.gameMode}` : 'undefined');
@@ -267,6 +280,7 @@ function aplicarWrappersDeRed() {
     window.intentarCumplirContrato = intentarCumplirContratoWrapper;
     window.pasarTurno = pasarTurnoWrapper;
     window.iniciarRonda = iniciarRondaWrapper;
+    window.comprarSilo = comprarSiloWrapper;
 
     console.log('✅ Wrappers de red aplicados');
 }

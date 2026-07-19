@@ -286,6 +286,13 @@
                 return stock >= (contrato.cantidadRequerida || 0);
             }
 
+            case 'COMPRAR_SILO': {
+                const silosActuales = player.activos?.silos || 0;
+                const limiteSilos = context?.almacenamientoConfig?.limiteSilos ?? 5;
+                const costeSilo = context?.almacenamientoConfig?.costeSilo ?? 2500;
+                return silosActuales < limiteSilos && getMoney(player) >= costeSilo;
+            }
+
             case 'PASAR_TURNO':
                 return true;
 
