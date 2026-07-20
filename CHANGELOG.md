@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-07-20 (tableros asimetricos por pais)
+
+### Resumen
+Primera idea nueva de Chemi implementada tras cerrar el roadmap original: #9, tableros de jugador asimetricos por pais productor de cafe. Refactor estructural, no una feature aislada -- antes de esta sesion los dos jugadores eran plantillas identicas salvo el nombre, y variedades/procesos/costeTostadoras eran objetos globales unicos leidos directamente en ~30 sitios del codigo. Ahora cada jugador puede tener costes/producciones distintos segun el pais elegido, resueltos mediante fusion base+overrides bajo demanda, sin duplicar ni mutar las tablas base.
+
+### Tableros asimetricos por pais (#9)
+Archivos principales: `game.js`, `rules.js`, `actions.js`, `contratos.js`, `bot.js`, `network-actions-wrapper.js`, `index.html`, `styles.css`
+
+- `paisesConfig` en `game.js`: 8 paises (Brasil, Vietnam, Colombia, Indonesia, Etiopia, Uganda, India, Honduras), cada uno con 1-2 overrides tematicos fuertes calibrados contra los valores reales del juego -- no perfiles con muchos ajustes menores, para que quepan en una carta de tablero legible: Brasil (Robusta -100€ plantacion), Colombia (Arabica +40€/saco al vender), Indonesia (Tostado Industrial -5€/saco procesado), Etiopia (Geisha -500€ plantacion), Uganda (Robusta +1 saco/parcela), India (tostadora Arabica -300€), Honduras (Arabica crece 1 ronda menos), Vietnam (tostadora de Robusta ya construida gratis).
+- Tres helpers puros nuevos en `rules.js` (`getVariedadesJugador`, `getProcesosJugador`, `getCosteTostadorasJugador`) fusionan la tabla base global con los overrides parciales de `jugador.paisConfig`, sin mutar nunca la base -- mismo patron que ya usaba `getRoasterCost`. `validateAction` los usa internamente para los casos `PLANTAR`/`PROCESAR_CAFE`/`COMPRAR_TOSTADORA`, asi que la validacion ya resuelve el coste real del pais del jugador sin que cada caller tenga que saberlo.
+- Migrados a este patron: ~15 call sites reales en `actions.js`/`contratos.js` (plantar, procesar, comprar tostadora, exceso de almacen) y los 3 generadores de candidatas de `bot.js` (`candidatasPlantar`/`candidatasProcesarCafe`/`candidatasComprarTostadora`). Los sitios que solo usaban `variedades[x].nombre` para texto de log/UI se dejaron sin tocar deliberadamente -- el nombre no cambia por pais.
+- **Bug evitado durante la migracion:** `obtenerProduccionProcesada` comparaba `proceso === procesos.TOSTADO_INDUSTRIAL` por igualdad de referencia para aplicar el bonus/penalizacion del evento Huelga; con procesos ahora fusionados dinamicamente (objetos nuevos cada vez), esa comparacion dejaba de funcionar. Corregido para identificar el metodo por su clave string (`tipoProceso === 'TOSTADO_INDUSTRIAL'`) en vez de por referencia de objeto.
+- **Matiz de diseño resuelto en conversacion:** el override de Colombia sobre `precioVentaEmergencia` no podia aplicarse en el calculo del mercado dinamico (`gameState.preciosMercado`), porque ese objeto es unico y compartido por ambos jugadores -- aplicarlo ahi habria subido el precio tambien para el rival. Se trata en su lugar como un bono directo sumado en `ejecutarVenta()` en el momento de vender, igual que ya funciona el bono de la Cafeteria Propia (#8); el mercado global se sigue calculando siempre con la tabla base para ambos jugadores.
+- Selector manual de pais por jugador (`#seleccion-paises` en `index.html`) antes de la primera ronda, con "Aleatorio" como opcion por defecto en ambos selects; se aplica una unica vez al pulsar "Empezar partida" (`asignarPaisesJugadores()` en `actions.js`), incluyendo el efecto de inicializacion de Vietnam (tostadora de Robusta ya construida). Badge de pais visible en el panel de jugador durante toda la partida.
+- Nuevo documento `2026_07_20_PAISES_LORE.md`: resumen de 3-4 lineas de la historia cafetera real de cada uno de los 8 paises y la razon detras de su bonus asignado (p.ej. Etiopia como cuna genetica del Arabica/Geisha, Vietnam como segundo exportador mundial via Robusta industrial) -- referencia de diseño y candidato a texto de sabor para la carta fisica de cada tablero.
+
+### Verificacion realizada
+
+- `npm test` (`tests/run-tests.js`): 15/15 ok
+- `node --test tests/network-rules.test.js tests/bot.test.js tests/sync.test.js tests/rules.test.js`: 59/59 ok (incluye 8 tests nuevos: fusion de overrides en los 3 helpers preservando campos no mencionados, y un caso end-to-end de `validateAction`/`bot.js` con coste de plantacion segun pais)
+- `npx playwright test`: 3/3 ok (confirma que el nuevo selector de pais con "Aleatorio" por defecto no rompe el flujo de inicio de partida, incluida la sincronizacion online host/cliente)
+- Simulacion manual en Node de los 8 overrides de pais resueltos por separado contra sus valores esperados
+
 ## 2026-07-20 (losetas de infraestructura)
 
 ### Resumen

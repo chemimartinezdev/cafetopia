@@ -18,6 +18,37 @@
                     </span>
                     <span class="marca">CAFETOPIA</span>
                 </h2>
+                <div id="seleccion-paises" class="seleccion-paises">
+                    <h3>Elige tablero de país</h3>
+                    <div class="seleccion-paises-fila">
+                        <label for="pais-jugador-1">Jugador 1</label>
+                        <select id="pais-jugador-1">
+                            <option value="ALEATORIO">Aleatorio</option>
+                            <option value="BRASIL">Brasil</option>
+                            <option value="VIETNAM">Vietnam</option>
+                            <option value="COLOMBIA">Colombia</option>
+                            <option value="INDONESIA">Indonesia</option>
+                            <option value="ETIOPIA">Etiopía</option>
+                            <option value="UGANDA">Uganda</option>
+                            <option value="INDIA">India</option>
+                            <option value="HONDURAS">Honduras</option>
+                        </select>
+                    </div>
+                    <div class="seleccion-paises-fila">
+                        <label for="pais-jugador-2">Jugador 2</label>
+                        <select id="pais-jugador-2">
+                            <option value="ALEATORIO">Aleatorio</option>
+                            <option value="BRASIL">Brasil</option>
+                            <option value="VIETNAM">Vietnam</option>
+                            <option value="COLOMBIA">Colombia</option>
+                            <option value="INDONESIA">Indonesia</option>
+                            <option value="ETIOPIA">Etiopía</option>
+                            <option value="UGANDA">Uganda</option>
+                            <option value="INDIA">India</option>
+                            <option value="HONDURAS">Honduras</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="botones-ronda">
                     <button id="btn-iniciar-ronda" onclick="iniciarRonda()">Empezar partida</button>
                     <button id="btn-pasar-turno" onclick="pasarTurno()">PASAR TURNO</button>
@@ -33,6 +64,7 @@
 
             <div id="jugador-panel">
                 <h2 id="jugador-nombre">Panel de Jugador 1</h2>
+                <div id="jugador-pais" class="jugador-pais"></div>
                 <div class="jugador-stats">
                     Dinero: <span id="dinero">5000</span>&euro; | PV: <span id="pv">0</span> | Contratos: <span id="contratos">0</span> | PA Restantes: <span id="pa-restantes">0</span>
                 </div>

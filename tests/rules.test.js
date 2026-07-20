@@ -214,3 +214,80 @@ test('desempata por contratos si PV y dinero empatan', () => {
 
     assert.equal(ganador.nombre, 'B');
 });
+
+const BASE_VARIETIES = {
+    A: { nombre: 'Robusta', costePlantacion: 500, tiempoCrecimiento: 1, produccionSacos: 5, precioVentaEmergencia: 60, costeAlmacenamiento: 20 },
+    B: { nombre: 'Arábica', costePlantacion: 1000, tiempoCrecimiento: 2, produccionSacos: 3, precioVentaEmergencia: 200, costeAlmacenamiento: 30 },
+    E: { nombre: 'Geisha', costePlantacion: 3000, tiempoCrecimiento: 4, produccionSacos: 1, precioVentaEmergencia: 400, costeAlmacenamiento: 50 }
+};
+
+const BASE_PROCESSES = {
+    TOSTADO_ARTESANAL: { costeProcesado: 35, loteEntrada: 5, loteSalida: 4 },
+    TOSTADO_INDUSTRIAL: { costeProcesado: 30, loteEntrada: 10, loteSalida: 9, lotesMaximos: 2 }
+};
+
+const BASE_ROASTER_COSTS = { A: 1500, B: 2000, E: 2500 };
+
+test('getVariedadesJugador sin pais devuelve la tabla base sin cambios', () => {
+    const jugador = { paisConfig: null };
+    const resultado = rules.getVariedadesJugador(jugador, BASE_VARIETIES);
+    assert.deepEqual(resultado, BASE_VARIETIES);
+    // No debe ser la misma referencia (nunca se muta la tabla base)
+    assert.notEqual(resultado.A, BASE_VARIETIES.A);
+});
+
+test('getVariedadesJugador fusiona el override parcial sin pisar otros campos', () => {
+    const jugador = { paisConfig: { overridesVariedades: { A: { costePlantacion: 400 } } } };
+    const resultado = rules.getVariedadesJugador(jugador, BASE_VARIETIES);
+    assert.equal(resultado.A.costePlantacion, 400);
+    // El resto de campos de Robusta se conservan de la base
+    assert.equal(resultado.A.produccionSacos, BASE_VARIETIES.A.produccionSacos);
+    assert.equal(resultado.A.tiempoCrecimiento, BASE_VARIETIES.A.tiempoCrecimiento);
+    // Variedades sin override quedan identicas a la base
+    assert.deepEqual(resultado.B, BASE_VARIETIES.B);
+    assert.deepEqual(resultado.E, BASE_VARIETIES.E);
+});
+
+test('getProcesosJugador fusiona el override parcial sin pisar otros campos', () => {
+    const jugador = { paisConfig: { overridesProcesos: { TOSTADO_INDUSTRIAL: { costeProcesado: 25 } } } };
+    const resultado = rules.getProcesosJugador(jugador, BASE_PROCESSES);
+    assert.equal(resultado.TOSTADO_INDUSTRIAL.costeProcesado, 25);
+    assert.equal(resultado.TOSTADO_INDUSTRIAL.loteEntrada, BASE_PROCESSES.TOSTADO_INDUSTRIAL.loteEntrada);
+    assert.deepEqual(resultado.TOSTADO_ARTESANAL, BASE_PROCESSES.TOSTADO_ARTESANAL);
+});
+
+test('getCosteTostadorasJugador fusiona el override manteniendo el resto de costes base', () => {
+    const jugador = { paisConfig: { overridesCosteTostadoras: { B: 1700 } } };
+    const resultado = rules.getCosteTostadorasJugador(jugador, BASE_ROASTER_COSTS);
+    assert.equal(resultado.B, 1700);
+    assert.equal(resultado.A, BASE_ROASTER_COSTS.A);
+    assert.equal(resultado.E, BASE_ROASTER_COSTS.E);
+});
+
+test('validateAction PLANTAR usa el coste de plantacion del pais del jugador, no el base', () => {
+    const jugadorBrasil = {
+        paisConfig: { overridesVariedades: { A: { costePlantacion: 400 } } },
+        dinero: 450,
+        paRestantes: 3,
+        activos: {},
+        inventario: {}
+    };
+    const context = {
+        players: [jugadorBrasil],
+        playerIndex: 0,
+        gameState: { partidaFinalizada: false },
+        varieties: BASE_VARIETIES,
+        processes: BASE_PROCESSES,
+        roasterCosts: BASE_ROASTER_COSTS,
+        contracts: []
+    };
+
+    // 450€ alcanza para el coste de Brasil (400€) pero no para el base (500€)
+    assert.equal(rules.validateAction('PLANTAR', { tipo: 'A' }, context), true);
+
+    const jugadorSinPais = { ...jugadorBrasil, paisConfig: null };
+    assert.equal(
+        rules.validateAction('PLANTAR', { tipo: 'A' }, { ...context, players: [jugadorSinPais] }),
+        false
+    );
+});

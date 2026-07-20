@@ -91,6 +91,19 @@ test('generarAccionesLegales solo incluye PLANTAR para variedades pagables', () 
     assert.deepEqual(plantar.map((a) => a.actionData.tipo).sort(), ['A']);
 });
 
+test('generarAccionesLegales respeta el override de coste de plantacion del pais del jugador', () => {
+    const paisConfig = { nombre: 'Brasil', overridesVariedades: { A: { costePlantacion: 400 } } };
+    // 450€: no alcanza para el coste base de Robusta (500€) pero si para el de Brasil (400€)
+    const player = createPlayer({ dinero: 450, paisConfig });
+    const context = createContext({ player });
+
+    const acciones = bot.generarAccionesLegales(context);
+    const plantar = acciones.filter((a) => a.actionType === 'PLANTAR');
+
+    assert.deepEqual(plantar.map((a) => a.actionData.tipo), ['A']);
+    assert.equal(plantar[0].coste, 400);
+});
+
 test('generarAccionesLegales no incluye VENDER si no hay stock', () => {
     const context = createContext();
     const acciones = bot.generarAccionesLegales(context);

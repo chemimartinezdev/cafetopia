@@ -245,7 +245,7 @@ async function intentarCumplirContrato(contratoId) {
 // tostados; nunca hay fracciones de saco porque el ratio esta fijado en la carta.
 async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   const jugador = obtenerJugadorActual();
-  const proceso = procesos[tipoProceso];
+  const proceso = window.rules.getProcesosJugador(jugador, procesos)[tipoProceso];
 
   if (!proceso) {
     await mostrarAlerta(`Error: Proceso ${tipoProceso} no encontrado`, 'error');

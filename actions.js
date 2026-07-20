@@ -317,12 +317,15 @@ function obtenerPrecioMercado(tipoGrano) {
 // (multiplo de proceso.loteEntrada), ya incluyendo el bonus/penalizacion absoluta de
 // eventos (ej. Huelga: -5 sacos). El ratio de conversion viene fijado por la receta
 // (loteEntrada -> loteSalida), no por un "rendimiento" fraccionario aplicado en caliente.
-function obtenerProduccionProcesada(proceso, cantidad) {
+// tipoProceso ('TOSTADO_ARTESANAL'/'TOSTADO_INDUSTRIAL') identifica el metodo por
+// clave, no por igualdad de referencia: `proceso` puede ser un objeto fusionado con
+// overrides de pais (rules.getProcesosJugador), que ya no es === procesos.TOSTADO_INDUSTRIAL.
+function obtenerProduccionProcesada(proceso, cantidad, tipoProceso) {
     if (!proceso) return Math.max(1, cantidad);
     const produccionBase = window.rules?.getProcessingOutput
         ? window.rules.getProcessingOutput(proceso, cantidad)
         : cantidad;
-    const esIndustrial = proceso === procesos.TOSTADO_INDUSTRIAL;
+    const esIndustrial = tipoProceso === 'TOSTADO_INDUSTRIAL';
     const bonusEvento = esIndustrial ? obtenerBonusRendimientoIndustrial() : 0;
     return Math.max(1, produccionBase + bonusEvento);
 }
@@ -478,6 +481,11 @@ function actualizarIU() {
     if (nombreEl) {
         nombreEl.textContent = `Panel de ${jugador.nombre}`;
         nombreEl.style.color = gameState.jugadorActual === 0 ? '#e74c3c' : '#3498db';
+    }
+
+    const paisEl = document.getElementById('jugador-pais');
+    if (paisEl) {
+        paisEl.textContent = jugador.paisConfig ? `🌍 ${jugador.paisConfig.nombre}` : '';
     }
 
     // Actualizar indicador de turno
@@ -792,6 +800,42 @@ async function pasarTurno() {
 
 window.pasarTurno = pasarTurno;
 
+// Lee el selector de pais de cada jugador (o sortea uno de los no elegidos si esta
+// en "Aleatorio") y asigna jugador.paisConfig una unica vez, antes de la primera
+// ronda. Aplica tambien los efectos de inicializacion unica del pais (ej. Vietnam:
+// tostadora industrial ya construida) en el momento de la asignacion, no como una
+// regla recurrente.
+function asignarPaisesJugadores() {
+    if (!window.paisesConfig) return;
+    const claves = Object.keys(paisesConfig);
+    const elegidas = [];
+
+    jugadores.forEach((jugador, indice) => {
+        const select = document.getElementById(`pais-jugador-${indice + 1}`);
+        let clave = select ? select.value : 'ALEATORIO';
+
+        if (clave === 'ALEATORIO' || !paisesConfig[clave]) {
+            const disponibles = claves.filter((c) => !elegidas.includes(c));
+            const pool = disponibles.length > 0 ? disponibles : claves;
+            clave = pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        elegidas.push(clave);
+        jugador.paisConfig = paisesConfig[clave];
+
+        if (jugador.paisConfig.tostadoraGratisInicial) {
+            const tipoGranoGratis = jugador.paisConfig.tostadoraGratisInicial;
+            jugador.activos.tostadoras[tipoGranoGratis] = true;
+            addLog(`🎁 ${jugador.paisConfig.nombre}: tostadora de ${variedades[tipoGranoGratis].nombre} ya construida gratis`, 'info');
+        }
+
+        addLog(`🌍 ${jugador.nombre} juega como ${jugador.paisConfig.nombre}`, 'info');
+    });
+
+    const seleccion = document.getElementById('seleccion-paises');
+    if (seleccion) seleccion.style.display = 'none';
+}
+
 async function iniciarRonda() {
     console.log('🎮 iniciarRonda() LLAMADA');
     if (gameState.partidaFinalizada) {
@@ -810,6 +854,7 @@ async function iniciarRonda() {
 
     if (!gameState.partidaIniciada) {
         console.log('✅ Primera ronda - inicializando juego');
+        asignarPaisesJugadores();
         gameState.partidaIniciada = true;
         gameState.partidaFinalizada = false;
         gameState.rondaActual = 1;
@@ -974,11 +1019,12 @@ function pagarMantenimiento(jugador) {
         const desglose = [];
 
         // Calcular el coste por los sacos en exceso (distribuido proporcionalmente)
+        const variedadesJugador = window.rules.getVariedadesJugador(jugador, variedades);
         for (const tipoGrano in inventarioPorTipo) {
             const cantidad = inventarioPorTipo[tipoGrano];
             const proporcion = cantidad / sacosTotal;
             const sacosExcesoTipo = Math.ceil(exceso * proporcion);
-            const costePorSaco = variedades[tipoGrano].costeAlmacenamiento;
+            const costePorSaco = variedadesJugador[tipoGrano].costeAlmacenamiento;
             const costeGrano = sacosExcesoTipo * costePorSaco;
             costeTotal += costeGrano;
             desglose.push(`${sacosExcesoTipo} ${variedades[tipoGrano].nombre} (${costeGrano}€)`);
@@ -1027,7 +1073,7 @@ function pagarMantenimiento(jugador) {
 
 async function plantar(tipoGrano) {
     const jugador = obtenerJugadorActual();
-    const variedad = variedades[tipoGrano];
+    const variedad = window.rules.getVariedadesJugador(jugador, variedades)[tipoGrano];
     
     if (jugador.paRestantes < 1) {
         await mostrarAlerta("¡No tienes Puntos de Acción (PA) suficientes!", 'advertencia');
@@ -1158,12 +1204,23 @@ async function ejecutarVenta() {
     const bonoCafeteria = tieneLoseta(jugador, 'CAFETERIA')
         ? (infraestructuraConfig.tipos.CAFETERIA.bonoVentaVerdePorSaco || 0) * cantidad
         : 0;
-    const ganancia = (cantidad * precioUnitario) + bonoCafeteria;
+    // Bono de pais (ej. Colombia +40€/saco Arabica): el mercado dinamico compartido
+    // (gameState.preciosMercado) siempre se calcula con la tabla base para que no
+    // varie segun quien lo mire; el override de precioVentaEmergencia del pais se
+    // aplica aqui como un bono directo sobre la venta de ESTE jugador, nunca sobre
+    // el precio de mercado global.
+    const variedadJugador = window.rules.getVariedadesJugador(jugador, variedades)[window.tipoVentaActual];
+    const bonoPais = Math.max(0, (variedadJugador?.precioVentaEmergencia || 0) - variedades[window.tipoVentaActual].precioVentaEmergencia) * cantidad;
+    const ganancia = (cantidad * precioUnitario) + bonoCafeteria + bonoPais;
     jugador.inventario[inventarioKey] -= cantidad;
     jugador.dinero += ganancia;
 
     const nombreVariedad = variedades[window.tipoVentaActual].nombre;
-    addLog(`Vendido ${cantidad} sacos de ${nombreVariedad}. Ganancia: ${ganancia} €.${bonoCafeteria > 0 ? ` (incluye +${bonoCafeteria}€ de Cafetería Propia)` : ''}`, 'ganancia');
+    const detalleBonos = [
+        bonoCafeteria > 0 ? `+${bonoCafeteria}€ de Cafetería Propia` : null,
+        bonoPais > 0 ? `+${bonoPais}€ de ${jugador.paisConfig?.nombre || 'bono de país'}` : null
+    ].filter(Boolean).join(', ');
+    addLog(`Vendido ${cantidad} sacos de ${nombreVariedad}. Ganancia: ${ganancia} €.${detalleBonos ? ` (incluye ${detalleBonos})` : ''}`, 'ganancia');
 
     cerrarModalVenta();
     actualizarIU();
@@ -1195,7 +1252,7 @@ async function confirmarCompraTostadora(tipoGrano) {
         return;
     }
 
-    const coste = costeTostadoras[tipoGrano];
+    const coste = window.rules.getCosteTostadorasJugador(jugador, costeTostadoras)[tipoGrano];
 
     // Mostrar confirmación
     const confirmar = await mostrarConfirmacion(
@@ -1230,7 +1287,7 @@ async function comprarTostadoraInterno(tipoGrano) {
         jugador.activos.tostadoras = estado;
     }
 
-    const coste = costeTostadoras[tipoGrano];
+    const coste = window.rules.getCosteTostadorasJugador(jugador, costeTostadoras)[tipoGrano];
 
     jugador.dinero -= coste;
     estado[tipoGrano] = true;
@@ -1285,7 +1342,7 @@ function actualizarCosteTostadoModal() {
     const jugador = obtenerJugadorActual();
     const metodoSeleccionado = document.querySelector('input[name="metodo-tostado"]:checked');
     const metodo = metodoSeleccionado ? metodoSeleccionado.value : 'TOSTADO_ARTESANAL';
-    const proceso = procesos[metodo];
+    const proceso = window.rules.getProcesosJugador(jugador, procesos)[metodo];
     const stockVerde = jugador.inventario[`verde_${granoSeleccionadoTostadora}`] || 0;
     const loteEntrada = proceso.loteEntrada || 1;
     const capacidadSacos = window.rules?.getProcessingCapacity
@@ -1305,7 +1362,7 @@ function actualizarCosteTostadoModal() {
     const lotes = capacidadSacos > 0 ? Math.min(lotesMaximos, parseInt(inputCantidad.value, 10) || 0) : 0;
     const cantidadSacos = lotes * loteEntrada;
     const coste = cantidadSacos * proceso.costeProcesado;
-    const produccion = lotes ? obtenerProduccionProcesada(proceso, cantidadSacos) : 0;
+    const produccion = lotes ? obtenerProduccionProcesada(proceso, cantidadSacos, metodo) : 0;
     document.getElementById('modal-tostado-coste').textContent = `${coste} €`;
     document.getElementById('modal-tostado-produccion').textContent = lotes
         ? `${cantidadSacos} sacos verdes → ${produccion} sacos (${metodo === 'TOSTADO_ARTESANAL' ? 'premium' : 'comerciales'})`
@@ -1314,11 +1371,12 @@ function actualizarCosteTostadoModal() {
 
 async function confirmarTostado() {
     if (!granoSeleccionadoTostadora) return;
+    const jugador = obtenerJugadorActual();
     const lotes = parseInt(document.getElementById('modal-tostado-cantidad').value, 10);
     const metodoSeleccionado = document.querySelector('input[name="metodo-tostado"]:checked');
     const metodo = metodoSeleccionado ? metodoSeleccionado.value : null;
     if (!metodo || !lotes) return;
-    const loteEntrada = procesos[metodo]?.loteEntrada || 1;
+    const loteEntrada = window.rules.getProcesosJugador(jugador, procesos)[metodo]?.loteEntrada || 1;
     const exito = await procesarCafe(granoSeleccionadoTostadora, metodo, lotes * loteEntrada);
     if (exito) {
         cerrarModalTostado();

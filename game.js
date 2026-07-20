@@ -41,6 +41,7 @@ window.gameState = gameState;
 let jugadores = [
     {
         nombre: "Chemi",
+        paisConfig: null,  // Se asigna al elegir pais antes de la primera ronda (ver paisesConfig)
         dinero: 5000,
         puntosVictoria: 0,
         contratosCompletados: 0,
@@ -76,6 +77,7 @@ let jugadores = [
     },
     {
         nombre: "Pablo",
+        paisConfig: null,  // Se asigna al elegir pais antes de la primera ronda (ver paisesConfig)
         dinero: 5000,
         puntosVictoria: 0,
         contratosCompletados: 0,
@@ -157,6 +159,58 @@ const costeTostadoras = {
 
 // Exportar costeTostadoras globalmente
 window.costeTostadoras = costeTostadoras;
+
+// ===================================
+// TABLEROS DE JUGADOR ASIMETRICOS (PAISES)
+// ===================================
+// Cada pais es una "carta de tablero" con 1-2 overrides tematicos fuertes sobre las
+// tablas base (variedades/procesos/costeTostadoras), no un perfil completo con
+// muchos ajustes menores: mas facil de leer en una carta fisica y de razonar al
+// elegir tablero. Las tablas base nunca se mutan -- rules.getVariedadesJugador /
+// getProcesosJugador / getCosteTostadorasJugador fusionan base+overrides bajo
+// demanda para el jugador que este consultando. Los overrides son parciales: solo
+// los campos mencionados cambian, el resto de cada variedad/proceso sigue siendo
+// el valor base.
+const paisesConfig = {
+    BRASIL: {
+        nombre: "Brasil",
+        overridesVariedades: { [ROBUSTA]: { costePlantacion: 400 } }
+    },
+    VIETNAM: {
+        nombre: "Vietnam",
+        // La tostadora es por variedad, no por proceso (ambos procesos comparten
+        // la tostadora de una variedad) -- Vietnam empieza con la de Robusta ya
+        // construida (ahorra 1500€), coherente con ser el mayor productor mundial
+        // de Robusta y poder tostarla industrialmente desde la ronda 1.
+        tostadoraGratisInicial: ROBUSTA
+    },
+    COLOMBIA: {
+        nombre: "Colombia",
+        overridesVariedades: { [ARABICA]: { precioVentaEmergencia: 240 } }
+    },
+    INDONESIA: {
+        nombre: "Indonesia",
+        overridesProcesos: { TOSTADO_INDUSTRIAL: { costeProcesado: 25 } }
+    },
+    ETIOPIA: {
+        nombre: "Etiopía",
+        overridesVariedades: { [GEISHA]: { costePlantacion: 2500 } }
+    },
+    UGANDA: {
+        nombre: "Uganda",
+        overridesVariedades: { [ROBUSTA]: { produccionSacos: 6 } }
+    },
+    INDIA: {
+        nombre: "India",
+        overridesCosteTostadoras: { [ARABICA]: 1700 }
+    },
+    HONDURAS: {
+        nombre: "Honduras",
+        overridesVariedades: { [ARABICA]: { tiempoCrecimiento: 1 } }
+    }
+};
+
+window.paisesConfig = paisesConfig;
 
 // ===================================
 // SISTEMA DE ALMACENAMIENTO

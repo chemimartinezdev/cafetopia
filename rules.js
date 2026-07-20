@@ -180,6 +180,36 @@
         return costs[variety] || DEFAULT_ROASTER_COSTS[variety] || DEFAULT_ROASTER_COSTS.A;
     }
 
+    // Fusiona la tabla base de variedades/procesos/costes de tostadora con los
+    // overrides parciales del pais del jugador (jugador.paisConfig), sin mutar nunca
+    // la tabla base: cada campo no mencionado en el override conserva el valor base.
+    // Un jugador sin pais elegido (paisConfig null) usa la tabla base tal cual.
+    function getVariedadesJugador(player, baseVarieties) {
+        const base = baseVarieties || {};
+        const overrides = player?.paisConfig?.overridesVariedades || {};
+        const resultado = {};
+        Object.keys(base).forEach((tipo) => {
+            resultado[tipo] = { ...base[tipo], ...(overrides[tipo] || {}) };
+        });
+        return resultado;
+    }
+
+    function getProcesosJugador(player, baseProcesses) {
+        const base = baseProcesses || {};
+        const overrides = player?.paisConfig?.overridesProcesos || {};
+        const resultado = {};
+        Object.keys(base).forEach((tipoProceso) => {
+            resultado[tipoProceso] = { ...base[tipoProceso], ...(overrides[tipoProceso] || {}) };
+        });
+        return resultado;
+    }
+
+    function getCosteTostadorasJugador(player, baseRoasterCosts) {
+        const base = baseRoasterCosts || DEFAULT_ROASTER_COSTS;
+        const overrides = player?.paisConfig?.overridesCosteTostadoras || {};
+        return { ...base, ...overrides };
+    }
+
     // Numero de lotes completos de una receta que caben en el stock disponible,
     // respetando el tope de lotes por accion si la receta lo define (p.ej. industrial
     // limitado a 2 lotes). Una receta sin loteEntrada procesa stock suelto (fallback
@@ -283,10 +313,13 @@
         const playerIndex = context?.playerIndex ?? 0;
         const player = players[playerIndex];
         const gameState = context?.gameState || {};
-        const varieties = context?.varieties || {};
-        const processes = context?.processes || {};
+        // Tablas base (globales, compartidas) resueltas para el pais de este jugador
+        // en concreto: dos jugadores con paises distintos ven costes/producciones
+        // distintos a partir de las mismas tablas base sin que estas se muten.
+        const varieties = getVariedadesJugador(player, context?.varieties || {});
+        const processes = getProcesosJugador(player, context?.processes || {});
         const contracts = context?.contracts || [];
-        const roasterCosts = context?.roasterCosts || DEFAULT_ROASTER_COSTS;
+        const roasterCosts = getCosteTostadorasJugador(player, context?.roasterCosts || DEFAULT_ROASTER_COSTS);
 
         if (gameState.partidaFinalizada) {
             return false;
@@ -413,6 +446,9 @@
         getRoasterCost,
         getRoundFactor,
         getRoasterMap,
+        getVariedadesJugador,
+        getProcesosJugador,
+        getCosteTostadorasJugador,
         hasRoaster,
         validateAction
     };

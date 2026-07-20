@@ -27,8 +27,9 @@
 
     function candidatasPlantar(context) {
         const { player, varieties } = context;
+        const variedadesJugador = rules.getVariedadesJugador(player, varieties);
         return Object.keys(varieties).map((tipo) => {
-            const variedad = varieties[tipo];
+            const variedad = variedadesJugador[tipo];
             return {
                 actionType: 'PLANTAR',
                 actionData: { tipo },
@@ -54,22 +55,24 @@
     }
 
     function candidatasComprarTostadora(context) {
-        const { varieties, roasterCosts } = context;
+        const { player, varieties, roasterCosts } = context;
+        const costesJugador = rules.getCosteTostadorasJugador(player, roasterCosts);
         return Object.keys(varieties).map((tipo) => ({
             actionType: 'COMPRAR_TOSTADORA',
             actionData: { tipo },
-            coste: rules.getRoasterCost(tipo, roasterCosts)
+            coste: rules.getRoasterCost(tipo, costesJugador)
         }));
     }
 
     function candidatasProcesarCafe(context) {
         const { player, varieties, processes } = context;
+        const procesosJugador = rules.getProcesosJugador(player, processes);
         const candidatas = [];
         Object.keys(varieties).forEach((tipoGrano) => {
             const stock = player.inventario?.[getInventoryKey('verde', tipoGrano)] || 0;
             if (stock <= 0) return;
             Object.keys(processes).forEach((tipoProceso) => {
-                const process = processes[tipoProceso];
+                const process = procesosJugador[tipoProceso];
                 const capacidad = rules.getProcessingCapacity(process, stock);
                 if (capacidad <= 0) return;
                 const coste = rules.getProcessingCost(process, capacidad);

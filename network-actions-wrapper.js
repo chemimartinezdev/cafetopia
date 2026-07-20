@@ -95,7 +95,8 @@ async function confirmarCompraTostadoraWrapper(tipo) {
         return;
     }
 
-    const coste = window.costeTostadoras?.[tipo] || { A: 1500, B: 2000, E: 2500 }[tipo];
+    const costesJugador = window.rules.getCosteTostadorasJugador(jugador, window.costeTostadoras);
+    const coste = costesJugador[tipo] || { A: 1500, B: 2000, E: 2500 }[tipo];
 
     // Mostrar confirmación
     const confirmar = await mostrarConfirmacion(
