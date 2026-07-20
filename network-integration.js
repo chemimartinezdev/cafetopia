@@ -317,6 +317,18 @@ async function executeActionLocally(actionType, actionData) {
                 if (typeof funciones.ejecutarVenta === 'function') {
                     const selectCantidad = document.getElementById('cantidadVenta');
                     if (selectCantidad) {
+                        // El <select> solo acepta el value si existe una <option> igual;
+                        // si nadie abrio el modal de venta antes para esta cantidad (p.ej.
+                        // el bot vendiendo sin interaccion humana previa), no habria
+                        // ninguna opcion y la asignacion se perderia en silencio -> NaN.
+                        const opcionExiste = Array.from(selectCantidad.options)
+                            .some((opcion) => opcion.value === String(actionData.cantidad));
+                        if (!opcionExiste) {
+                            const opcion = document.createElement('option');
+                            opcion.value = actionData.cantidad;
+                            opcion.textContent = actionData.cantidad;
+                            selectCantidad.appendChild(opcion);
+                        }
                         selectCantidad.value = actionData.cantidad;
                     }
                     await funciones.ejecutarVenta();

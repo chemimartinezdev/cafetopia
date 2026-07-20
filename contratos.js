@@ -333,10 +333,9 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   jugador.dinero -= costeTotal;
   jugador.inventario[inventarioVerdeKey] -= cantidad;
 
-  const rendimiento = typeof obtenerRendimientoEfectivo === 'function'
-    ? obtenerRendimientoEfectivo(proceso)
-    : (proceso.rendimiento ?? 1);
-  const produccionSacos = Math.max(1, Math.round(cantidad * rendimiento));
+  const produccionSacos = typeof obtenerProduccionProcesada === 'function'
+    ? obtenerProduccionProcesada(proceso, cantidad)
+    : Math.max(1, Math.round(cantidad * (proceso.rendimiento ?? 1)));
 
   const baseKey = tipoProceso === 'TOSTADO_ARTESANAL' ? 'tostado_artesanal' : 'tostado_industrial';
   const inventarioProcesadoKey = `${baseKey}_${tipoGrano}`;

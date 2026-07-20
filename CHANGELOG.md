@@ -1,5 +1,54 @@
 # Changelog
 
+## 2026-07-20
+
+### Resumen
+Continuacion del plan de "salto a mesa fisica" descrito en `2026_07_18_IDEASCLAUDE.md`: se implementaron las dos siguientes prioridades del documento (track de precios fisico y cartas de evento con efectos absolutos), y se corrigieron dos bugs de sincronizacion de venta descubiertos al verificar el flujo con el bot jugando de forma autonoma.
+
+### Track de precios fisico
+Archivos principales: `rules.js`, `actions.js`, `index.html`, `styles.css`
+
+- Se anadieron `getMarketTrack(variedad)` y `getMarketTrackIndex(variedad, precio)` en `rules.js`: 8 casillas fijas por variedad, calibradas contra el rango real de precios observado (incluyendo eventos) — Robusta 30-125€, Arabica 95-410€, Geisha 190-815€.
+- El precio de venta real sigue siendo el numero exacto en euros que ya calculaba `computeMarketPrice` (sin cambios en el motor economico); el track es solo su lectura visual, con un marcador que se posiciona en la casilla mas cercana.
+- Nueva UI en el panel de "Mercado de emergencia": una fila de 8 casillas por variedad con la casilla activa resaltada, junto al precio exacto en €.
+- 3 tests nuevos en `tests/rules.test.js`, incluyendo uno que confirma que el indice de casilla varia realmente con oferta/ronda/competencia (no colapsa en un valor fijo).
+
+### Cartas de evento con efectos absolutos
+Archivos principales: `game.js`, `actions.js`
+
+- Los 5 eventos de ronda dejaron de expresarse como multiplicadores y pasan a cantidades fijas, calibradas contra el impacto medio real de los multiplicadores anteriores:
+  - Plagas: `-30% produccion Robusta` -> `-2 sacos en la cosecha de Robusta`
+  - Lluvias: `+20% produccion Arabica` -> `+1 saco extra en la cosecha de Arabica`
+  - Pico de demanda: `x1.4 precio de venta` -> `+20€ por saco vendido esta ronda`
+  - Huelga: `x0.5 rendimiento industrial` -> `-5 sacos en el tostado industrial esta ronda`
+  - Festival: sin cambios (ya era `+1 PA`, un efecto absoluto)
+- `game.js`: `eventosRonda[].efectos` ahora usa claves `produccionBonus`, `precioMercadoBonus` y `rendimientoIndustrialBonus` (deltas) en vez de `produccion`, `precioMercado` y `rendimientoIndustrial` (multiplicadores).
+- `actions.js`: `avanzarCultivos`, `recalcularPreciosMercado` y la nueva `obtenerProduccionProcesada` (sustituye a `obtenerRendimientoEfectivo`) aplican los bonus como suma/resta directa en vez de multiplicar.
+- Los tags de las tarjetas de evento (`construirTagsDesdeEfectos`) muestran ahora el numero absoluto (`Robusta: -2 sacos`) en vez del multiplicador (`Producción Robusta x0.7`).
+
+### Limpieza de codigo obsoleto
+Archivo principal: `rules.js`
+
+- Se elimino `getEffectiveYield` (y sus tests en `tests/rules.test.js` y `tests/run-tests.js`): quedo sin ningun llamador tras convertir el evento Huelga a efecto absoluto, y mantenerla como codigo muerto contradecia el propio objetivo de reducir multiplicadores fraccionarios en el motor.
+
+### Bugs corregidos (descubiertos al probar el bot vendiendo de forma autonoma)
+Archivos: `actions.js`, `network-integration.js`
+
+- `tipoVentaActual` era una variable de script separada de `window.tipoVentaActual`, que es lo que `executeActionLocally` realmente asigna antes de vender por red. La venta via `networkAction('VENDER', ...)` nunca sabia que variedad vender cuando no habia un modal de venta abierto previamente por un humano. Corregido: `tipoVentaActual` ahora vive siempre en `window.tipoVentaActual`.
+- El `<select id="cantidadVenta">` rechazaba en silencio una cantidad sin una `<option>` preexistente con ese valor exacto, produciendo `Vendido NaN sacos... Ganancia: NaN €.` cuando se vendia sin haber abierto el modal antes. Corregido en `executeActionLocally`: si la opcion no existe, se crea antes de asignar el valor.
+
+Ambos bugs eran preexistentes (no introducidos en esta sesion) y solo se manifestaban cuando una venta llegaba por el canal de red sin que un humano hubiese abierto el modal de venta primero — el caso del bot jugando en solitario los expuso por primera vez.
+
+### Verificacion realizada
+
+- `npm test` (`tests/run-tests.js`): 15/15 ok
+- `node --test tests/rules.test.js tests/bot.test.js`: 39/39 ok
+- Verificacion en navegador real (Playwright, sin mocks) contra el servidor levantado localmente:
+  - track de precios renderizado y marcador movil tras forzar un evento de mercado
+  - tarjetas de evento mostrando los 5 textos y tags absolutos nuevos
+  - cosecha aplicando el bonus/penalizacion absoluta de Plagas/Lluvias en el log de partida
+  - el bot vendiendo sin `NaN` ni errores de consola en una partida de 15 rondas
+
 ## 2026-04-17
 
 ### Resumen

@@ -7,8 +7,9 @@ const {
     determineWinner,
     evaluateGameEnd,
     getCompetitionFactor,
-    getEffectiveYield,
     getMarketMultiplier,
+    getMarketTrack,
+    getMarketTrackIndex,
     getOfferFactor,
     getRoundFactor
 } = rules;
@@ -77,6 +78,49 @@ test('getMarketMultiplier consulta una tabla precalculada, no una formula en cal
     });
 });
 
+test('getMarketTrack devuelve 8 casillas crecientes por variedad', () => {
+    ['A', 'B', 'E'].forEach((variety) => {
+        const track = getMarketTrack(variety);
+        assert.equal(track.length, 8);
+        for (let i = 1; i < track.length; i += 1) {
+            assert.ok(track[i] > track[i - 1], `casillas de ${variety} deben ser estrictamente crecientes`);
+        }
+    });
+});
+
+test('getMarketTrackIndex devuelve la casilla mas cercana al precio real', () => {
+    const track = getMarketTrack('A');
+    assert.equal(getMarketTrackIndex('A', track[0]), 0);
+    assert.equal(getMarketTrackIndex('A', track[7]), 7);
+    assert.equal(getMarketTrackIndex('A', 0), 0);
+    assert.equal(getMarketTrackIndex('A', 10000), 7);
+});
+
+test('getMarketTrackIndex es estable dentro del rango tipico de computeMarketPrice', () => {
+    const bases = { A: 60, B: 200, E: 400 };
+    ['A', 'B', 'E'].forEach((variety) => {
+        const indices = new Set();
+        [0, 3, 5, 7, 9, 12, 20].forEach((stockTotal) => {
+            [1, 5, 8].forEach((round) => {
+                [0, 1, 2].forEach((playersWithStock) => {
+                    const price = computeMarketPrice({
+                        basePrice: bases[variety],
+                        stockTotal,
+                        round,
+                        playersWithStock,
+                        eventFactor: 1,
+                        variety
+                    });
+                    indices.add(getMarketTrackIndex(variety, price));
+                });
+            });
+        });
+        // No debe colapsar todo en una unica casilla: el track tiene que reflejar
+        // algo de variacion real de precio, no ser un numero fijo disfrazado.
+        assert.ok(indices.size > 1, `${variety}: el track no varia con oferta/ronda/competencia`);
+    });
+});
+
 test('no baja de 1', () => {
     const precio = computeMarketPrice({
         basePrice: 1,
@@ -88,22 +132,6 @@ test('no baja de 1', () => {
     });
 
     assert.equal(precio, 1);
-});
-
-test('aplica modificador industrial', () => {
-    assert.equal(getEffectiveYield(1.25, true, 0.5), 1);
-    assert.equal(getEffectiveYield(1.0, false, 0.5), 1.0);
-});
-
-test('usa 1 como base si el rendimiento es invalido', () => {
-    assert.equal(getEffectiveYield(undefined, true, 0.5), 1);
-});
-
-test('getEffectiveYield siempre devuelve un entero, incluso con base impar y modificador 0.5', () => {
-    assert.equal(getEffectiveYield(3, true, 0.5), 2);
-    assert.equal(Number.isInteger(getEffectiveYield(3, true, 0.5)), true);
-    assert.equal(Number.isInteger(getEffectiveYield(7, true, 0.5)), true);
-    assert.equal(Number.isInteger(getEffectiveYield(5, true, 1.15)), true);
 });
 
 test('finaliza por ronda si se cumple PV o contratos', () => {

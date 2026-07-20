@@ -115,10 +115,39 @@
         return Math.max(1, Math.round(basePrice * multiplier * eventFactor));
     }
 
-    function getEffectiveYield(baseYield, isIndustrial, industrialModifier) {
-        const base = Number.isFinite(baseYield) ? baseYield : 1;
-        const modifier = Number.isFinite(industrialModifier) ? industrialModifier : 1;
-        return isIndustrial ? Math.round(base * modifier) : base;
+    // ===================================
+    // TRACK DE PRECIOS FISICO (8 casillas por variedad)
+    // ===================================
+    // El precio real (computeMarketPrice) sigue siendo el numero exacto en euros que
+    // se paga al vender; este track es solo la version "carta/tablero" de ese numero,
+    // para que en mesa fisica haya un marcador que se mueva por casillas legibles en
+    // vez de tener que leer un valor con decimales encadenados. Los limites cubren el
+    // rango real observado (oferta x ronda x competencia x evento) para basePrice
+    // 60/200/400 (Robusta/Arabica/Geisha).
+    const MARKET_TRACK_CASILLAS = {
+        A: [30, 45, 55, 65, 75, 90, 105, 125],
+        B: [95, 135, 165, 195, 225, 260, 310, 410],
+        E: [190, 270, 330, 390, 450, 520, 620, 815]
+    };
+
+    function getMarketTrack(variety) {
+        return MARKET_TRACK_CASILLAS[variety] || MARKET_TRACK_CASILLAS.A;
+    }
+
+    // Devuelve el indice (0-7) de la casilla mas cercana al precio real, para
+    // posicionar el marcador del track. No cambia el precio de venta, solo su lectura.
+    function getMarketTrackIndex(variety, price) {
+        const casillas = getMarketTrack(variety);
+        let mejorIndice = 0;
+        let mejorDistancia = Infinity;
+        casillas.forEach((valor, indice) => {
+            const distancia = Math.abs(valor - price);
+            if (distancia < mejorDistancia) {
+                mejorDistancia = distancia;
+                mejorIndice = indice;
+            }
+        });
+        return mejorIndice;
     }
 
     function getPV(player) {
@@ -308,10 +337,11 @@
         evaluateGameEnd,
         getCompetitionFactor,
         getContracts,
-        getEffectiveYield,
         getInventoryKey,
         buildMarketMultiplierTable,
         getMarketMultiplier,
+        getMarketTrack,
+        getMarketTrackIndex,
         getMoney,
         getOfferFactor,
         getPV,

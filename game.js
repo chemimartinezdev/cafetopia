@@ -196,30 +196,35 @@ window.procesos = procesos;
 // EVENTOS DE RONDA
 // ===================================
 
+// Cada evento es una carta con un efecto absoluto y simple (sacos, euros o PA de
+// mas/menos), no un porcentaje: en mesa fisica "pierdes 2 sacos" se lee y se aplica
+// directo, mientras que "-30% produccion" obliga a calcular sobre una cantidad
+// variable cada vez. Los valores estan calibrados para aproximar el impacto medio
+// que tenian los multiplicadores originales sobre una cosecha/venta tipica.
 const eventosRonda = [
     {
         id: 'plagas',
         nombre: 'Plagas',
-        descripcion: '-30% produccion de Robusta esta ronda',
+        descripcion: '-2 sacos en tu proxima cosecha de Robusta',
         badge: 'PL',
         color: '#c05b5b',
-        efectos: { produccion: { [ROBUSTA]: 0.7 } }
+        efectos: { produccionBonus: { [ROBUSTA]: -2 } }
     },
     {
         id: 'lluvias',
         nombre: 'Lluvias',
-        descripcion: '+20% produccion de Arábica esta ronda',
+        descripcion: '+1 saco extra en tu proxima cosecha de Arábica',
         badge: 'LL',
         color: '#4a90a4',
-        efectos: { produccion: { [ARABICA]: 1.2 } }
+        efectos: { produccionBonus: { [ARABICA]: 1 } }
     },
     {
         id: 'pico_demanda',
         nombre: 'Pico de demanda',
-        descripcion: '+40% precio de venta esta ronda',
+        descripcion: '+20€ por cada saco vendido esta ronda',
         badge: 'PD',
         color: '#d18b2a',
-        efectos: { precioMercado: 1.4 }
+        efectos: { precioMercadoBonus: 20 }
     },
     {
         id: 'festival',
@@ -232,10 +237,10 @@ const eventosRonda = [
     {
         id: 'huelga',
         nombre: 'Huelga',
-        descripcion: '-50% rendimiento del tostado industrial esta ronda',
+        descripcion: 'El tostado industrial produce 5 sacos menos esta ronda',
         badge: 'HG',
         color: '#6b6b6b',
-        efectos: { rendimientoIndustrial: 0.5 }
+        efectos: { rendimientoIndustrialBonus: -5 }
     }
 ];
 

@@ -57,10 +57,17 @@
                 <button class="btn-accion" id="btn-vender-E" onclick="abrirModalVenta('E')" disabled>Vender Grano Verde Geisha</button>
                 <div class="mercado-panel">
                     <h4>Mercado de emergencia</h4>
-                    <div class="mercado-precios">
-                        <div>Robusta: <span id="precio-mercado-A">--</span>&euro;</div>
-                        <div>Ar&aacute;bica: <span id="precio-mercado-B">--</span>&euro;</div>
-                        <div>Geisha: <span id="precio-mercado-E">--</span>&euro;</div>
+                    <div class="mercado-track-grupo" data-variedad="A">
+                        <div class="mercado-track-etiqueta">Robusta: <span id="precio-mercado-A">--</span>&euro;</div>
+                        <div class="mercado-track" id="track-mercado-A"></div>
+                    </div>
+                    <div class="mercado-track-grupo" data-variedad="B">
+                        <div class="mercado-track-etiqueta">Ar&aacute;bica: <span id="precio-mercado-B">--</span>&euro;</div>
+                        <div class="mercado-track" id="track-mercado-B"></div>
+                    </div>
+                    <div class="mercado-track-grupo" data-variedad="E">
+                        <div class="mercado-track-etiqueta">Geisha: <span id="precio-mercado-E">--</span>&euro;</div>
+                        <div class="mercado-track" id="track-mercado-E"></div>
                     </div>
                 </div>
 

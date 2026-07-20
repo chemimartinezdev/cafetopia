@@ -1048,6 +1048,58 @@ h1 {
     color: #34495e;
 }
 
+.mercado-track-grupo {
+    margin-bottom: 8px;
+}
+
+.mercado-track-grupo:last-child {
+    margin-bottom: 0;
+}
+
+.mercado-track-etiqueta {
+    font-size: 0.92em;
+    color: #34495e;
+    margin-bottom: 3px;
+}
+
+.mercado-track {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 2px;
+}
+
+.mercado-track-casilla {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 2px;
+    border-radius: 4px;
+    background: #e6edf7;
+    border: 1px solid #c9d8ec;
+    font-size: 0.72em;
+    color: #6b7c93;
+    line-height: 1.2;
+}
+
+.mercado-track-casilla.activa {
+    background: #2c7a4b;
+    border-color: #1f5c38;
+    color: #ffffff;
+    font-weight: bold;
+    transform: scale(1.08);
+}
+
+.mercado-track-marcador {
+    font-size: 0.85em;
+    line-height: 1;
+}
+
+.mercado-track-valor {
+    font-size: 0.95em;
+}
+
 /* Modal fin de partida */
 #modalFinPartida {
     display: none;

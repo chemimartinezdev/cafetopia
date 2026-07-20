@@ -220,16 +220,16 @@ function seleccionarEventoRonda() {
     }
 }
 
-function obtenerModificadorProduccion(tipoGrano) {
-    return gameState.modificadoresRonda?.produccion?.[tipoGrano] ?? 1;
+function obtenerBonusProduccion(tipoGrano) {
+    return gameState.modificadoresRonda?.produccionBonus?.[tipoGrano] ?? 0;
 }
 
-function obtenerModificadorPrecioMercado() {
-    return gameState.modificadoresRonda?.precioMercado ?? 1;
+function obtenerBonusPrecioMercado() {
+    return gameState.modificadoresRonda?.precioMercadoBonus ?? 0;
 }
 
-function obtenerModificadorRendimientoIndustrial() {
-    return gameState.modificadoresRonda?.rendimientoIndustrial ?? 1;
+function obtenerBonusRendimientoIndustrial() {
+    return gameState.modificadoresRonda?.rendimientoIndustrialBonus ?? 0;
 }
 
 function obtenerBonusPARonda() {
@@ -282,21 +282,23 @@ function obtenerFactorCompetencia(tipoGrano) {
 
 function recalcularPreciosMercado() {
     const precios = {};
+    const bonusEvento = obtenerBonusPrecioMercado();
     [ROBUSTA, ARABICA, GEISHA].forEach((tipoGrano) => {
         const base = variedades[tipoGrano].precioVentaEmergencia;
         const stockTotal = obtenerStockTotalPorVariedad(tipoGrano);
-        const factorEvento = obtenerModificadorPrecioMercado();
-        const precio = window.rules?.computeMarketPrice
+        const precioBase = window.rules?.computeMarketPrice
             ? window.rules.computeMarketPrice({
                 basePrice: base,
                 stockTotal,
                 round: gameState.rondaActual,
                 playersWithStock: obtenerJugadoresConStock(tipoGrano),
-                eventFactor: factorEvento,
+                eventFactor: 1,
                 variety: tipoGrano
             })
-            : Math.max(1, Math.round(base * factorEvento));
-        precios[tipoGrano] = precio;
+            : base;
+        // El evento de mercado ("Pico de demanda") es un bonus fijo en €/saco, no un
+        // multiplicador: se suma al precio ya calculado en vez de encadenarse en el.
+        precios[tipoGrano] = Math.max(1, precioBase + bonusEvento);
     });
 
     gameState.preciosMercado = precios;
@@ -311,15 +313,16 @@ function obtenerPrecioMercado(tipoGrano) {
     return variedades[tipoGrano].precioVentaEmergencia;
 }
 
-function obtenerRendimientoEfectivo(proceso) {
-    if (!proceso) return 1;
-    const base = proceso.rendimiento ?? 1;
+// Devuelve la produccion final de sacos procesados para una cantidad dada, ya
+// incluyendo el bonus/penalizacion absoluta de eventos (ej. Huelga: -5 sacos), no un
+// "rendimiento por saco" a multiplicar en el sitio de la llamada.
+function obtenerProduccionProcesada(proceso, cantidad) {
+    if (!proceso) return Math.max(1, cantidad);
+    const rendimientoBase = proceso.rendimiento ?? 1;
     const esIndustrial = proceso === procesos.TOSTADO_INDUSTRIAL;
-    const modIndustrial = obtenerModificadorRendimientoIndustrial();
-    if (window.rules?.getEffectiveYield) {
-        return window.rules.getEffectiveYield(base, esIndustrial, modIndustrial);
-    }
-    return esIndustrial ? Math.round(base * modIndustrial) : base;
+    const bonusEvento = esIndustrial ? obtenerBonusRendimientoIndustrial() : 0;
+    const produccionBase = Math.round(cantidad * rendimientoBase);
+    return Math.max(1, produccionBase + bonusEvento);
 }
 
 function actualizarPanelMercado() {
@@ -330,6 +333,24 @@ function actualizarPanelMercado() {
     if (precioA) precioA.textContent = obtenerPrecioMercado(ROBUSTA);
     if (precioB) precioB.textContent = obtenerPrecioMercado(ARABICA);
     if (precioE) precioE.textContent = obtenerPrecioMercado(GEISHA);
+
+    [ROBUSTA, ARABICA, GEISHA].forEach((tipoGrano) => actualizarTrackMercado(tipoGrano));
+}
+
+function actualizarTrackMercado(tipoGrano) {
+    const contenedor = document.getElementById(`track-mercado-${tipoGrano}`);
+    if (!contenedor || !window.rules?.getMarketTrack) return;
+
+    const casillas = window.rules.getMarketTrack(tipoGrano);
+    const precioActual = obtenerPrecioMercado(tipoGrano);
+    const indiceActivo = window.rules.getMarketTrackIndex(tipoGrano, precioActual);
+
+    contenedor.innerHTML = casillas.map((valor, indice) => `
+        <div class="mercado-track-casilla ${indice === indiceActivo ? 'activa' : ''}" title="${valor}€">
+            ${indice === indiceActivo ? '<span class="mercado-track-marcador">●</span>' : ''}
+            <span class="mercado-track-valor">${valor}</span>
+        </div>
+    `).join('');
 }
 
 function actualizarEventoUI() {
@@ -380,38 +401,34 @@ function renderizarTarjetasEventos(contenedor, eventoActivo) {
     contenedor.innerHTML = tarjetasHTML;
 }
 
+function formatearBonus(valor) {
+    return valor > 0 ? `+${valor}` : `${valor}`;
+}
+
 function construirTagsDesdeEfectos(efectos) {
     if (!efectos) return [];
     const tags = [];
 
-    if (efectos.produccion) {
-        Object.keys(efectos.produccion).forEach((tipo) => {
+    if (efectos.produccionBonus) {
+        Object.keys(efectos.produccionBonus).forEach((tipo) => {
             const nombre = variedades[tipo]?.nombre || tipo;
-            const factor = formatearFactor(efectos.produccion[tipo]);
-            tags.push(`Producción ${nombre} x${factor}`);
+            tags.push(`${nombre}: ${formatearBonus(efectos.produccionBonus[tipo])} sacos`);
         });
     }
 
-    if (efectos.precioMercado) {
-        tags.push(`Precio mercado x${formatearFactor(efectos.precioMercado)}`);
+    if (efectos.precioMercadoBonus) {
+        tags.push(`${formatearBonus(efectos.precioMercadoBonus)}€ por saco vendido`);
     }
 
     if (efectos.bonusPA) {
-        const bonus = efectos.bonusPA;
-        tags.push(`+${bonus} PA`);
+        tags.push(`${formatearBonus(efectos.bonusPA)} PA`);
     }
 
-    if (efectos.rendimientoIndustrial) {
-        tags.push(`Rend. industrial x${formatearFactor(efectos.rendimientoIndustrial)}`);
+    if (efectos.rendimientoIndustrialBonus) {
+        tags.push(`Tostado industrial: ${formatearBonus(efectos.rendimientoIndustrialBonus)} sacos`);
     }
 
     return tags;
-}
-
-function formatearFactor(valor) {
-    if (!Number.isFinite(valor)) return valor;
-    const redondeado = Math.round(valor * 10) / 10;
-    return redondeado.toString();
 }
 
 // ===================================
@@ -871,13 +888,13 @@ function avanzarCultivos(jugador) {
                     const nombreProceso = tipoProceso === 'tostado_artesanal' ? 'Café Premium' : 'Café Comercial';
                     addLog(`Procesamiento completado: +${parcela.produccionSacos} sacos de ${nombreVariedad} ${nombreProceso}`, 'ganancia');
                 } else {
-                    const modificador = obtenerModificadorProduccion(parcela.tipo);
-                    const produccionFinal = Math.max(1, Math.round(parcela.produccionSacos * modificador));
+                    const bonus = obtenerBonusProduccion(parcela.tipo);
+                    const produccionFinal = Math.max(1, parcela.produccionSacos + bonus);
                     jugador.inventario[`verde_${parcela.tipo}`] += produccionFinal;
                     const nombreVariedad = variedades[parcela.tipo].nombre;
-                    const detalleMod = modificador !== 1 ? ` (x${modificador})` : '';
-                    addLog(`Cosecha lista: ${nombreVariedad} +${produccionFinal} sacos${detalleMod}.`, 'cosecha');
-                    console.log(`COSECHA LISTA! ${nombreVariedad}: +${produccionFinal} sacos${detalleMod}.`);
+                    const detalleBonus = bonus !== 0 ? ` (${bonus > 0 ? '+' : ''}${bonus} por evento)` : '';
+                    addLog(`Cosecha lista: ${nombreVariedad} +${produccionFinal} sacos${detalleBonus}.`, 'cosecha');
+                    console.log(`COSECHA LISTA! ${nombreVariedad}: +${produccionFinal} sacos${detalleBonus}.`);
                 }
             } else {
                 nuevasParcelas.push(parcela);
@@ -1040,11 +1057,14 @@ function addLog(mensaje, tipo = 'accion', iconoPersonalizado = null) {
     logContainer.prepend(item);
 }
 
-let tipoVentaActual = null;
+// window.tipoVentaActual (no una variable local): executeActionLocally() en
+// network-integration.js la setea directamente sobre window antes de invocar
+// ejecutarVenta(), incluso cuando el bot vende sin haber abierto el modal.
+window.tipoVentaActual = null;
 
 async function abrirModalVenta(tipoGrano) {
     const jugador = obtenerJugadorActual();
-    tipoVentaActual = tipoGrano;
+    window.tipoVentaActual = tipoGrano;
     const inventarioKey = `verde_${tipoGrano}`;
     const stock = jugador.inventario[inventarioKey];
     const precioUnitario = obtenerPrecioMercado(tipoGrano);
@@ -1084,8 +1104,8 @@ async function ejecutarVenta() {
     const jugador = obtenerJugadorActual();
     const select = document.getElementById('cantidadVenta');
     const cantidad = parseInt(select.value);
-    const inventarioKey = `verde_${tipoVentaActual}`;
-    const precioUnitario = obtenerPrecioMercado(tipoVentaActual);
+    const inventarioKey = `verde_${window.tipoVentaActual}`;
+    const precioUnitario = obtenerPrecioMercado(window.tipoVentaActual);
 
     if (jugador.paRestantes < 1) {
         await mostrarAlerta("¡No tienes PA suficientes para vender!", 'advertencia');
@@ -1101,7 +1121,7 @@ async function ejecutarVenta() {
     jugador.inventario[inventarioKey] -= cantidad;
     jugador.dinero += ganancia;
 
-    const nombreVariedad = variedades[tipoVentaActual].nombre;
+    const nombreVariedad = variedades[window.tipoVentaActual].nombre;
     addLog(`Vendido ${cantidad} sacos de ${nombreVariedad}. Ganancia: ${ganancia} €.`, 'ganancia');
 
     cerrarModalVenta();
@@ -1237,8 +1257,7 @@ function actualizarCosteTostadoModal() {
     }
     const cantidad = Math.min(maxPermitido, parseInt(inputCantidad.value, 10) || 0);
     const coste = cantidad * proceso.costeProcesado;
-    const rendimiento = obtenerRendimientoEfectivo(proceso);
-    const produccion = cantidad ? Math.max(1, Math.round(cantidad * rendimiento)) : 0;
+    const produccion = cantidad ? obtenerProduccionProcesada(proceso, cantidad) : 0;
     document.getElementById('modal-tostado-coste').textContent = `${coste} €`;
     document.getElementById('modal-tostado-produccion').textContent = cantidad
         ? `${produccion} sacos (${metodo === 'TOSTADO_ARTESANAL' ? 'premium' : 'comerciales'})`
