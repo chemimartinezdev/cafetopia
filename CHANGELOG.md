@@ -1,5 +1,69 @@
 # Changelog
 
+## 2026-07-20 (losetas de infraestructura)
+
+### Resumen
+Cierre del roadmap original de "salto a mesa fisica": se implemento #8 (losetas de infraestructura), la ultima prioridad pendiente de `2026_07_18_IDEASCLAUDE.md`. Los 3 edificios ya especificados en el README (Cafeteria, Centro de Procesamiento, Almacen Ampliado) pasan a ser losetas fisicas colocables en una cuadricula personal 3x3, con sus efectos porcentuales originales traducidos a bonos fijos en euros, y un bono de adyacencia al construir junto a otra loseta ya ocupada. Con esto no queda nada pendiente del roadmap original; lo unico abierto son las ideas nuevas propuestas por Chemi (#9-#12) documentadas como propuestas a evaluar, no como roadmap comprometido.
+
+### Losetas de infraestructura con grid 3x3 y adyacencia (#8)
+Archivos principales: `game.js`, `rules.js`, `actions.js`, `contratos.js`, `bot.js`, `index.html`, `styles.css`
+
+- `jugador.activos.cafeterias_propias` (campo muerto sin ninguna accion asociada) se sustituyo por `jugador.activos.infraestructura.grid` -- un array de 9 casillas (cuadricula 3x3), cada una `null` o el tipo de loseta construida. 1 loseta = 1 casilla, sin formas multi-casilla ni rotacion real de forma.
+- Los 3 edificios del README (Cafeteria Propia, Centro de Procesamiento, Almacen Ampliado) ya tenian precio y efecto especificados, pero en porcentaje (+20% venta, -15% coste) -- se tradujeron a bonos fijos en euros por unidad en `infraestructuraConfig` (`game.js`): Cafeteria +15€/saco de verde vendido, Centro de Procesamiento -10€/saco procesado (con suelo en 0, nunca coste negativo), Almacen Ampliado +50 sacos (ya era entero). Limite de 2 losetas por jugador, como recomendaba el README, aunque el grid tenga 9 casillas libres para futuros tipos.
+- **Bono de adyacencia:** construir una loseta junto a otra ya ocupada (vecino ortogonal, no diagonal) da un bono fijo unico de 150€ en el momento de construir -- se calcula una sola vez, nunca se recalcula ronda a ronda. Nuevo helper puro `getGridVecinos(casilla, tamanoGrid)` en `rules.js`.
+- Nueva accion `CONSTRUIR_LOSETA` con su propio caso en `validateAction` (mismo patron que `COMPRAR_SILO`: dinero, casilla libre, limite de losetas). Efectos aplicados en sus puntos de uso reales: bono de cafeteria en `ejecutarVenta()` (`actions.js`), descuento de centro de procesamiento en `procesarCafe()` (`contratos.js`), bono de almacen en `recalcularCapacidadAlmacenamiento()` (nueva funcion en `actions.js`, unico punto que escribe `capacidadTotal`).
+- `bot.js`: `candidatasConstruirLoseta` genera una candidata por cada combinacion tipo x casilla vacia; scoring en niveles "dificil"/"muy_dificil" que valora mas las casillas con bono de adyacencia y descarta la accion si no compensa el dinero disponible.
+- UI nueva: cuadricula 3x3 en el panel de jugador (`#infraestructura-grid`) con casillas vacias clicables y un modal de seleccion de tipo de loseta (`#modalInfraestructura`) -- primera pieza espacial real de la interfaz; todo el resto del roadmap (mercado, eventos, reputacion) eran listas o tracks lineales.
+
+### Verificacion realizada
+
+- `npm test` (`tests/run-tests.js`): 15/15 ok
+- `node --test tests/network-rules.test.js tests/bot.test.js tests/sync.test.js tests/rules.test.js`: 53/53 ok (incluye tests nuevos: validacion de `CONSTRUIR_LOSETA` por dinero/casilla/limite, `getGridVecinos` en las 3 posiciones tipicas de una cuadricula 3x3, y generacion de candidatas del bot respetando el limite de losetas)
+- Simulacion manual en Node de: dos losetas construidas en casillas vecinas (bono de adyacencia cobrado solo en la segunda), bono de venta de la Cafeteria, descuento de procesado del Centro (incluyendo el caso limite de suelo en 0 sin quedar en negativo)
+- `tests/sync.test.js` actualizado: fixture con `cafeterias_propias` reemplazado por `infraestructura: { grid: Array(9).fill(null) }`
+
+## 2026-07-20 (continuacion: recetas, contratos y reputacion)
+
+### Resumen
+Segunda tanda de la misma sesion de "salto a mesa fisica": se cerraron las tres prioridades restantes de `2026_07_18_IDEASCLAUDE.md` que no dependian de nada mas -- recetas de procesado en lote fijo (#5), contratos como cartas fisicas con pago y caducidad fijos (#6), y reputacion de clientes como carril de casillas (#4, disenado desde cero porque el sistema no existia). Del roadmap original solo queda pendiente #8 (losetas de infraestructura), marcado como modulo opcional avanzado de menor prioridad.
+
+### Recetas de procesado en lote fijo (#5)
+Archivos principales: `game.js`, `rules.js`, `contratos.js`, `actions.js`, `index.html`
+
+- El procesado (artesanal/industrial) dejo de calcularse con un `rendimiento` fraccionario (`0.9`/`1.25`) aplicado a cualquier cantidad, y paso a ser una "receta de carta" con lote de entrada/salida fijo: `procesos.TOSTADO_ARTESANAL`/`TOSTADO_INDUSTRIAL` ahora definen `loteEntrada`/`loteSalida`/`lotesMaximos`.
+- Primera version de la sesion tenia el industrial en 4 verde -> 5 tostado (ganaba masa); se corrigio tras revision con el usuario, porque tostar café **siempre** pierde masa por evaporacion, nunca la gana. Version final, fiel a la fisica real:
+  - Artesanal: 5 sacos verdes -> 4 tostados (pierde 20%), sin tope de lotes.
+  - Industrial: 10 sacos verdes -> 9 tostados (pierde 10%), maximo 2 lotes por accion (20 sacos verdes tope).
+- Nuevos helpers genericos en `rules.js`: `getMaxBatches`, `getProcessingCapacity`, `getProcessingCost`, `getProcessingOutput` -- soportan cualquier receta nueva (p.ej. un futuro proceso "fermentado") sin tocar formulas, solo anadiendo datos.
+- `validateAction('PROCESAR_CAFE', ...)` ahora exige que la cantidad sea multiplo exacto del lote de entrada.
+- Modal de tostado (`index.html`, `actions.js`) reescrito para pensar en "lotes" en vez de sacos sueltos.
+- `bot.js` no necesito cambios: ya trataba los procesos como datos opacos via `rules.getProcessingCapacity`/`getProcessingCost`.
+
+### Contratos como cartas fisicas (#6)
+Archivos principales: `game.js`, `contratos.js`
+
+- **Caducidad como marcador de ronda fijo:** `rondasRestantes` (contador que se restaba cada ronda en `avanzarContratos`) sustituido por `rondaExpira` -- calculado una unica vez en `crearContrato` como `gameState.rondaActual + rondasIniciales`. La carta ahora imprime "Caduca: Ronda N" en vez de un texto recalculado en cada render; la expiracion se comprueba con `gameState.rondaActual >= contrato.rondaExpira`, sin decrementos.
+- **Pago como tabla fija, no formula encadenada:** `calcularPago` (encadenaba 3 multiplicadores decimales -- rareza x volumen x proceso -- redondeando solo al final) se elimino. `plantillasContratos` se movio de `contratos.js` a `game.js` (junto a `variedades`/`procesos`) con un campo `pagos` fijo por variedad en cada plantilla.
+- Al calibrar la tabla nueva se detecto que la formula antigua ya producia una escala muy descompensada por variedad: 1 saco de Robusta pagaba 633€, pero 1 saco de Geisha pagaba 5.610€ (x9), y contratos grandes de Geisha llegaban a 71.400€-96.483€, muy por encima del dinero inicial de 5000€. Se aprovecho el cambio para reequilibrar a un rango jugable (150€-11.500€), preservando el orden relativo (Geisha > Arabica > Robusta, tostado > verde, mas cantidad = mas pago).
+- `rules.js`/`bot.js` no necesitaron cambios: `CUMPLIR_CONTRATO` valida por `tipo`/`grano`/`cantidadRequerida`, y el bot solo lee `contrato.pago`/`contrato.prestigio` como campos numericos planos.
+
+### Reputacion de clientes como carril de casillas (#4)
+Archivos principales: `game.js`, `contratos.js`, `actions.js`, `index.html`, `styles.css`
+
+- Sistema disenado desde cero (no existia ningun concepto de reputacion implementado): directamente como carril fisico de casillas, nunca como contador numerico comparado contra umbrales, siguiendo la premisa del propio roadmap.
+- 13 nombres de cliente distintos ya existian como flavor text aleatorio en los contratos, sin identidad persistente -- demasiados para carriles imprimibles. Se agrupo por **categoria** de contrato (`pequenos`/`medianos`/`grandes`, dato que `plantillasContratos` ya tenia) en vez de por cliente individual: 3 carriles por jugador.
+- `reputacionConfig` en `game.js`: carril de 4 casillas por categoria; al llenarse se cobra un bono fijo en € (450€/2.750€/4.900€ para pequenos/medianos/grandes, calibrado como el pago medio real de cada categoria) y el carril vuelve a 0.
+- Incremento y bono insertados en `intentarCumplirContratoInterno` (`contratos.js`), justo despues del incremento existente de `contratosCompletados`. Carril renderizado con `actualizarTrackReputacion()` (`actions.js`), reutilizando el lenguaje visual `.mercado-track-*` ya validado por el track de precios (#1).
+- `rules.js`/`bot.js` no necesitaron ningun cambio: la reputacion es un efecto secundario del cumplimiento de contrato, no una precondicion nueva.
+- Ideas descartadas de esta tarea por alcance, documentadas en `2026_07_18_IDEASCLAUDE.md` como extensiones futuras: descuento de PA en contratos futuros de una categoria fidelizada, y contrato exclusivo "cliente fiel" desbloqueable.
+
+### Verificacion realizada
+
+- `npm test` (`tests/run-tests.js`): 15/15 ok
+- `node --test tests/network-rules.test.js tests/bot.test.js tests/sync.test.js tests/rules.test.js`: 49/49 ok
+- Simulacion manual en Node del ciclo completo de reputacion (4 contratos pequenos seguidos -> carril 1-2-3-4 -> bono cobrado -> reset a 0) y del calculo de `rondaExpira` (creado en ronda 3 con duracion 3 -> expira exactamente en ronda 6).
+- Fixtures de test actualizados en `tests/run-tests.js`, `tests/network-rules.test.js` y `tests/bot.test.js` para los nuevos tamanos de lote de procesado.
+
 ## 2026-07-20
 
 ### Resumen

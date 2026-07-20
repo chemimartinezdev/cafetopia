@@ -9,8 +9,8 @@ const VARIETIES = {
 };
 
 const PROCESSES = {
-    TOSTADO_ARTESANAL: { nombre: 'Tostado Artesanal', costeProcesado: 35, paRequeridos: 1, rendimiento: 0.9 },
-    TOSTADO_INDUSTRIAL: { nombre: 'Tostado Industrial', costeProcesado: 30, capacidadMaxima: 10, paRequeridos: 1, rendimiento: 1.25 }
+    TOSTADO_ARTESANAL: { nombre: 'Tostado Artesanal', costeProcesado: 35, paRequeridos: 1, loteEntrada: 5, loteSalida: 4 },
+    TOSTADO_INDUSTRIAL: { nombre: 'Tostado Industrial', costeProcesado: 30, paRequeridos: 1, loteEntrada: 10, loteSalida: 9, lotesMaximos: 2 }
 };
 
 const ROASTER_COSTS = { A: 1500, B: 2000, E: 2500 };
@@ -23,11 +23,23 @@ const ALMACENAMIENTO_CONFIG = {
     excesoMaximoGratis: 10
 };
 
+const INFRAESTRUCTURA_CONFIG = {
+    tamanoGrid: 3,
+    limiteLosetas: 2,
+    bonoAdyacencia: 150,
+    tipos: {
+        CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 },
+        CENTRO_PROCESAMIENTO: { nombre: 'Centro de Procesamiento', costeConstruccion: 6000, descuentoProcesadoPorSaco: 10 },
+        ALMACEN_AMPLIADO: { nombre: 'Almacén Ampliado', costeConstruccion: 4000, bonoCapacidadSacos: 50 }
+    }
+};
+
 function createPlayer(overrides = {}) {
     return {
         activos: {
             tostadoras: { A: false, B: false, E: false },
-            silos: 0
+            silos: 0,
+            infraestructura: { grid: Array(9).fill(null) }
         },
         almacenamiento: { capacidadBase: 20, capacidadTotal: 20 },
         contratosCompletados: 0,
@@ -55,6 +67,7 @@ function createContext(overrides = {}) {
         almacenamientoConfig: ALMACENAMIENTO_CONFIG,
         contracts: [],
         gameState: { partidaFinalizada: false, jugadorInicial: 0 },
+        infraestructuraConfig: INFRAESTRUCTURA_CONFIG,
         isHost: true,
         marketPrices: { A: 70, B: 220, E: 450 },
         player,
@@ -105,13 +118,36 @@ test('generarAccionesLegales excluye COMPRAR_TOSTADORA ya comprada', () => {
 test('generarAccionesLegales incluye PROCESAR_CAFE solo con tostadora y stock verde', () => {
     const player = createPlayer({
         activos: { tostadoras: { A: true, B: false, E: false }, silos: 0 },
-        inventario: { ...createPlayer().inventario, verde_A: 4, verde_B: 4 }
+        inventario: { ...createPlayer().inventario, verde_A: 5, verde_B: 5 }
     });
     const context = createContext({ player });
     const acciones = bot.generarAccionesLegales(context);
     const procesar = acciones.filter((a) => a.actionType === 'PROCESAR_CAFE');
     assert.ok(procesar.some((a) => a.actionData.tipoGrano === 'A'));
     assert.equal(procesar.some((a) => a.actionData.tipoGrano === 'B'), false);
+});
+
+test('generarAccionesLegales incluye CONSTRUIR_LOSETA en casillas vacías respetando el límite', () => {
+    const player = createPlayer({ dinero: 20000 });
+    const context = createContext({ player });
+    const acciones = bot.generarAccionesLegales(context);
+    const construir = acciones.filter((a) => a.actionType === 'CONSTRUIR_LOSETA');
+    // 9 casillas x 3 tipos = 27 candidatas legales con el grid vacío y dinero de sobra
+    assert.equal(construir.length, 27);
+});
+
+test('generarAccionesLegales excluye CONSTRUIR_LOSETA al llegar al límite de losetas', () => {
+    const grid = Array(9).fill(null);
+    grid[0] = 'CAFETERIA';
+    grid[8] = 'ALMACEN_AMPLIADO';
+    const player = createPlayer({
+        dinero: 20000,
+        activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } }
+    });
+    const context = createContext({ player });
+    const acciones = bot.generarAccionesLegales(context);
+    const construir = acciones.filter((a) => a.actionType === 'CONSTRUIR_LOSETA');
+    assert.equal(construir.length, 0);
 });
 
 test('generarAccionesLegales incluye CUMPLIR_CONTRATO solo si hay stock suficiente', () => {

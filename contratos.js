@@ -1,25 +1,6 @@
 // contratos.js - Sistema de Contratos (CORREGIDO v2)
-
-const plantillasContratos = {
-  pequenos: [
-    { cantidad: 1, tipo: "verde", granos: ['A', 'B', 'E'], nombres: ["Mercado Local", "Cafeteria Vecina", "Comprador Privado"] },
-    { cantidad: 2, tipo: "verde", granos: ['A', 'B'], nombres: ["Distribuidor Local", "Exportador Pequeño"] },
-    { cantidad: 3, tipo: "tostado_artesanal", granos: ['A', 'B'], nombres: ["Boutique Local", "Cafeteria Premium"] },
-    { cantidad: 4, tipo: "verde", granos: ['A'], nombres: ["Mercado Local", "Distribuidor Local"] }
-  ],
-  medianos: [
-    { cantidad: 5, tipo: "verde", granos: ['A', 'B', 'E'], nombres: ["Mercado Local", "Distribuidor Local"] },
-    { cantidad: 6, tipo: "tostado_artesanal", granos: ['B', 'E'], nombres: ["Boutique Local", "Cafeteria Premium"] },
-    { cantidad: 7, tipo: "tostado_industrial", granos: ['A', 'B'], nombres: ["Supermercados Regionales", "Cadenas de Cafeterias"] },
-    { cantidad: 8, tipo: "verde", granos: ['A', 'B'], nombres: ["Distribuidor Local", "Mercado Local"] }
-  ],
-  grandes: [
-    { cantidad: 9, tipo: "tostado_industrial", granos: ['A', 'B'], nombres: ["Supermercados Internacionales", "Cadenas Globales"] },
-    { cantidad: 10, tipo: "verde", granos: ['A', 'E'], nombres: ["Mercado Local", "Distribuidor Local"] },
-    { cantidad: 11, tipo: "tostado_artesanal", granos: ['B', 'E'], nombres: ["Boutique Local", "Exportacion Gourmet"] },
-    { cantidad: 12, tipo: "tostado_industrial", granos: ['A'], nombres: ["Supermercados USA", "Cadenas Globales"] }
-  ]
-};
+// plantillasContratos (cantidad/tipo/granos/pagos fijos) vive en game.js junto a
+// variedades/procesos: son todas "cartas impresas" del mismo tipo de dato constante.
 
 // Sistema de contratos compartidos: 4 temporales + 2 permanentes
 const CONTRATOS_TEMPORALES = 4;
@@ -35,15 +16,23 @@ function crearContrato(categoria, esPermanente = false) {
   const plantilla = plantillas[Math.floor(Math.random() * plantillas.length)];
   const grano = plantilla.granos[Math.floor(Math.random() * plantilla.granos.length)];
   const nombre = plantilla.nombres[Math.floor(Math.random() * plantilla.nombres.length)];
-  const pago = calcularPago(plantilla.cantidad, plantilla.tipo, grano);
+  const pago = plantilla.pagos[grano];
 
   // Duración INICIAL del contrato (cuántas rondas desde que aparece)
-  // Si es permanente, rondasRestantes es null
+  // Si es permanente, rondaExpira es null (nunca caduca)
   const rondasIniciales = esPermanente ? null : (
     categoria === 'medianos' ? 3 + Math.floor(Math.random() * 2)
     : categoria === 'grandes' ? 4 + Math.floor(Math.random() * 2)
     : 2 + Math.floor(Math.random() * 2)
   );
+
+  // rondaExpira es un marcador fijo ("caduca en la ronda N"), calculado una unica vez
+  // al crear el contrato, en vez de un contador que hay que restar cada ronda: es la
+  // version "carta impresa" de la caducidad, igual que el track de precios de mercado
+  // sustituyo al calculo encadenado. gameState.rondaActual ya es la ronda en la que
+  // aparece este contrato (avanzarRonda incrementa rondaActual antes de llamar a
+  // avanzarContratos/crearContrato).
+  const rondaExpira = esPermanente ? null : gameState.rondaActual + rondasIniciales;
 
   return {
     id: `contrato_${++contadorContratos}`,
@@ -56,41 +45,9 @@ function crearContrato(categoria, esPermanente = false) {
     prestigio: plantilla.cantidad <= 2 ? 1 : (categoria === 'grandes' ? 3 + Math.floor(plantilla.cantidad / 4) : 2 + Math.floor(plantilla.cantidad / 3)),
     descripcion: `Contrato de ${plantilla.cantidad} saco${plantilla.cantidad > 1 ? 's' : ''} de ${obtenerNombreTipoCafe(plantilla.tipo, grano)}`,
     rondasIniciales,
-    rondasRestantes: rondasIniciales,  // null para permanentes, número para temporales
+    rondaExpira,  // null para permanentes, numero de ronda fijo para temporales
     esPermanente  // Flag para identificar contratos permanentes
   };
-}
-
-function calcularPago(cantidad, tipo, grano) {
-  const variedad = variedades[grano];
-  const plantacionesNecesarias = Math.ceil(cantidad / variedad.produccionSacos);
-  let costeBase = plantacionesNecesarias * variedad.costePlantacion;
-  
-  if (tipo !== 'verde') {
-    const proceso = tipo === 'tostado_artesanal' ? procesos.TOSTADO_ARTESANAL : procesos.TOSTADO_INDUSTRIAL;
-    costeBase += cantidad * proceso.costeProcesado;
-  }
-
-  // Multiplicadores basados en tus IDs: A (Robusta), B (Arábica), E (Geisha)
-  const multiplicadoresRareza = {
-    "A": 1.15, // Robusta: Margen pequeño, dependes del volumen.
-    "B": 1.40, // Arábica: Margen mejorado por la espera de 2 rondas.
-    "E": 1.70  // Geisha: Margen alto porque bloqueas una parcela 4 rondas.
-  };
-
-  const bonoRareza = multiplicadoresRareza[grano] || 1.0;
-
-  // Multiplicador por VOLUMEN (Premiamos mover mucha cantidad)
-  let multiplicadorVolumen = 1.10; 
-  if (cantidad >= 9) multiplicadorVolumen = 1.40; 
-  else if (cantidad >= 5) multiplicadorVolumen = 1.25;
-
-  // Bonus por PROCESADO (basado en tus multiplicadorPrecio de procesos)
-  let bonoProceso = 0;
-  if (tipo === 'tostado_artesanal') bonoProceso = 0.30; 
-  else if (tipo === 'tostado_industrial') bonoProceso = 0.15;
-
-  return Math.round(costeBase * (multiplicadorVolumen + bonoProceso) * bonoRareza);
 }
 
 let contratosDisponibles = [];
@@ -120,7 +77,7 @@ function generarContratos() {
       const categoria = categorias[i % categorias.length];
       const nuevoContrato = crearContrato(categoria, false);
       contratosDisponibles.push(nuevoContrato);
-      console.log(`✅ Temporal creado: ${nuevoContrato.nombre} (${nuevoContrato.rondasRestantes} rondas)`);
+      console.log(`✅ Temporal creado: ${nuevoContrato.nombre} (caduca ronda ${nuevoContrato.rondaExpira})`);
     }
   }
 
@@ -216,6 +173,19 @@ async function intentarCumplirContratoInterno(contratoId) {
   jugador.puntosVictoria += contrato.prestigio;
   jugador.contratosCompletados = (jugador.contratosCompletados || 0) + 1;
 
+  // REPUTACION DE CLIENTES: avanza 1 casilla el carril de la categoria del contrato;
+  // al llenar el carril se cobra el bono de fidelidad y el carril vuelve a 0.
+  if (!jugador.reputacionClientes) {
+    jugador.reputacionClientes = { pequenos: 0, medianos: 0, grandes: 0 };
+  }
+  jugador.reputacionClientes[contrato.categoria] = (jugador.reputacionClientes[contrato.categoria] || 0) + 1;
+  if (jugador.reputacionClientes[contrato.categoria] >= reputacionConfig.casillasPorCarril) {
+    const bonoFidelidad = reputacionConfig.bonoPorCategoria[contrato.categoria] || 0;
+    jugador.dinero += bonoFidelidad;
+    jugador.reputacionClientes[contrato.categoria] = 0;
+    addLog(`⭐ Cliente fiel (${contrato.categoria}): +${bonoFidelidad}€ de bono de fidelidad`, 'ganancia');
+  }
+
   // Al acceder a variedades, usamos directamente contrato.grano ('A', 'B' o 'E')
   const infoVariedad = variedades[contrato.grano];
 
@@ -268,74 +238,93 @@ async function intentarCumplirContrato(contratoId) {
 }
 
 // ===================================
-// PROCESAMIENTO DE CAFÉ
+// PROCESAMIENTO DE CAFÉ (recetas en lote fijo, ver game.js:procesos)
 // ===================================
+// cantidadForzada: sacos verdes a consumir (debe ser multiplo exacto de
+// proceso.loteEntrada). Cada lote completo produce proceso.loteSalida sacos
+// tostados; nunca hay fracciones de saco porque el ratio esta fijado en la carta.
 async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   const jugador = obtenerJugadorActual();
   const proceso = procesos[tipoProceso];
-  
+
   if (!proceso) {
     await mostrarAlerta(`Error: Proceso ${tipoProceso} no encontrado`, 'error');
     return false;
   }
-  
+
   const tieneTostadora = jugador.activos.tostadoras && jugador.activos.tostadoras[tipoGrano];
-  
+
   if (!tieneTostadora) {
     await mostrarAlerta(
-      `Necesitas comprar la tostadora de ${variedades[tipoGrano].nombre} antes de procesar.`, 
+      `Necesitas comprar la tostadora de ${variedades[tipoGrano].nombre} antes de procesar.`,
       'info'
     );
     return false;
   }
-  
+
   if (jugador.paRestantes < proceso.paRequeridos) {
     await mostrarAlerta("No tienes PA suficientes!", 'advertencia');
     return false;
   }
-  
+
   const inventarioVerdeKey = `verde_${tipoGrano}`;
   const stockVerde = jugador.inventario[inventarioVerdeKey] || 0;
-  
+
   if (stockVerde === 0) {
     await mostrarAlerta(
-      `No tienes grano verde ${variedades[tipoGrano].nombre} para procesar`, 
+      `No tienes grano verde ${variedades[tipoGrano].nombre} para procesar`,
       'info'
     );
     return false;
   }
-  
-  const capacidad = tipoProceso === 'TOSTADO_INDUSTRIAL' && proceso.capacidadMaxima 
-    ? Math.min(stockVerde, proceso.capacidadMaxima) 
-    : stockVerde;
-  
-  let cantidad = cantidadForzada;
-  
-  if (cantidad === null || Number.isNaN(parseInt(cantidad, 10))) {
-    const promptValor = Math.min(capacidad, 1);
-    cantidad = parseInt(prompt(`¿Cuántos sacos procesar? (1-${capacidad}):`, promptValor), 10);
-  }
-  
-  cantidad = parseInt(cantidad, 10);
-  
-  if (!cantidad || cantidad < 1 || cantidad > capacidad) {
-    await mostrarAlerta("Cantidad no válida", 'error');
+
+  const loteEntrada = proceso.loteEntrada || 1;
+  const capacidad = window.rules?.getProcessingCapacity
+    ? window.rules.getProcessingCapacity(proceso, stockVerde)
+    : Math.min(Math.floor(stockVerde / loteEntrada), proceso.lotesMaximos ?? Infinity) * loteEntrada;
+
+  if (capacidad < loteEntrada) {
+    await mostrarAlerta(
+      `Necesitas al menos ${loteEntrada} sacos verdes de ${variedades[tipoGrano].nombre} para un lote de ${proceso.nombre}.`,
+      'info'
+    );
     return false;
   }
-  
-  const costeTotal = cantidad * proceso.costeProcesado;
-  
+
+  let cantidad = cantidadForzada;
+
+  if (cantidad === null || Number.isNaN(parseInt(cantidad, 10))) {
+    const lotesMaximos = capacidad / loteEntrada;
+    const lotesElegidos = parseInt(prompt(`¿Cuántos lotes procesar? (1-${lotesMaximos}, ${loteEntrada} sacos verdes cada uno):`, 1), 10);
+    cantidad = lotesElegidos * loteEntrada;
+  }
+
+  cantidad = parseInt(cantidad, 10);
+
+  if (!cantidad || cantidad < loteEntrada || cantidad > capacidad || cantidad % loteEntrada !== 0) {
+    await mostrarAlerta("Cantidad no válida: debe ser un múltiplo del tamaño de lote", 'error');
+    return false;
+  }
+
+  const lotes = cantidad / loteEntrada;
+  // Descuento fijo del Centro de Procesamiento (loseta de infraestructura), si esta
+  // construido: -N€/saco procesado, con suelo en 0 (nunca coste negativo).
+  const descuentoCentro = tieneLoseta(jugador, 'CENTRO_PROCESAMIENTO')
+    ? (infraestructuraConfig.tipos.CENTRO_PROCESAMIENTO.descuentoProcesadoPorSaco || 0) * cantidad
+    : 0;
+  const costeTotal = Math.max(0, (cantidad * proceso.costeProcesado) - descuentoCentro);
+
   if (jugador.dinero < costeTotal) {
     await mostrarAlerta(`No tienes suficiente dinero. Necesitas ${costeTotal}€`, 'error');
     return false;
   }
-  
+
   jugador.dinero -= costeTotal;
   jugador.inventario[inventarioVerdeKey] -= cantidad;
 
-  const produccionSacos = typeof obtenerProduccionProcesada === 'function'
-    ? obtenerProduccionProcesada(proceso, cantidad)
-    : Math.max(1, Math.round(cantidad * (proceso.rendimiento ?? 1)));
+  const produccionSacos = window.rules?.getProcessingOutput
+    ? window.rules.getProcessingOutput(proceso, cantidad)
+    : lotes * (proceso.loteSalida ?? loteEntrada);
 
   const baseKey = tipoProceso === 'TOSTADO_ARTESANAL' ? 'tostado_artesanal' : 'tostado_industrial';
   const inventarioProcesadoKey = `${baseKey}_${tipoGrano}`;
@@ -349,7 +338,7 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   const etiquetaProceso = tipoProceso === 'TOSTADO_ARTESANAL' ? 'Café Premium' : 'Café Comercial';
 
   addLog(
-    `☕ Procesando ${cantidad} sacos de ${variedades[tipoGrano].nombre} (${proceso.nombre}) - Coste: ${costeTotal}€`,
+    `☕ Procesando ${lotes} lote${lotes > 1 ? 's' : ''} (${cantidad} sacos) de ${variedades[tipoGrano].nombre} (${proceso.nombre}) - Coste: ${costeTotal}€`,
     'gasto'
   );
 
@@ -463,14 +452,16 @@ function actualizarUIContratos() {
       const nombreCafe = obtenerNombreTipoCafe(contrato.tipo, contrato.grano);
       const colorTipo = contrato.tipo === 'verde' ? '#ffc107' : '#8B4513';
       
-      // Texto de expiración según tipo de contrato
+      // Texto de expiración según tipo de contrato: la caducidad es un marcador de
+      // ronda fijo impreso en la carta (rondaExpira), no un contador que hay que
+      // restar mentalmente cada vez.
       let expiraTexto = '';
       if (contrato.esPermanente) {
         expiraTexto = `♾️ <strong style="color: #27ae60;">CONTRATO PERMANENTE</strong> - Sin límite de tiempo`;
-      } else if (contrato.rondasRestantes === 1) {
-        expiraTexto = `⏰ Duración: ${contrato.rondasIniciales} rondas. <strong style="color: #e74c3c;">Expira esta ronda</strong>.`;
+      } else if (contrato.rondaExpira === gameState.rondaActual) {
+        expiraTexto = `⏰ Caduca: Ronda ${contrato.rondaExpira}. <strong style="color: #e74c3c;">Expira esta ronda</strong>.`;
       } else {
-        expiraTexto = `⏰ Duración: ${contrato.rondasIniciales} rondas. Expira en ${contrato.rondasRestantes} rondas.`;
+        expiraTexto = `⏰ Caduca: Ronda ${contrato.rondaExpira}.`;
       }
       
       // Generar nombre de archivo de imagen basado en nombre del contrato, variedad y tipo
@@ -545,26 +536,27 @@ async function avanzarContratos() {
 
   const contratosExpirados = [];
 
-  // Reducir contador de rondas restantes SOLO para contratos temporales
+  // Un contrato temporal expira al llegar a su rondaExpira (marcador fijo calculado
+  // una vez en crearContrato), no por un contador que se resta cada ronda.
   contratosDisponibles.forEach((contrato) => {
     if (contrato.esPermanente) {
       console.log(`♾️ "${contrato.nombre}": PERMANENTE (sin límite)`);
     } else {
-      contrato.rondasRestantes--;
-      console.log(`⏳ "${contrato.nombre}": ${contrato.rondasRestantes} rondas restantes`);
+      const rondasRestantes = contrato.rondaExpira - gameState.rondaActual;
+      console.log(`⏳ "${contrato.nombre}": caduca ronda ${contrato.rondaExpira} (${rondasRestantes} rondas restantes)`);
 
-      if (contrato.rondasRestantes <= 0) {
+      if (gameState.rondaActual >= contrato.rondaExpira) {
         contratosExpirados.push(contrato);
       }
     }
   });
 
-  // Eliminar los que llegaron a 0 (solo temporales)
+  // Eliminar los que llegaron a su rondaExpira (solo temporales)
   if (contratosExpirados.length > 0) {
     console.log(`❌ Expirando ${contratosExpirados.length} contrato(s) temporal(es)`);
 
     const contratosFiltrados = contratosDisponibles.filter(
-      (c) => c.esPermanente || c.rondasRestantes > 0
+      (c) => c.esPermanente || gameState.rondaActual < c.rondaExpira
     );
 
     // Actualizar array in-place para mantener referencia

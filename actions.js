@@ -313,15 +313,17 @@ function obtenerPrecioMercado(tipoGrano) {
     return variedades[tipoGrano].precioVentaEmergencia;
 }
 
-// Devuelve la produccion final de sacos procesados para una cantidad dada, ya
-// incluyendo el bonus/penalizacion absoluta de eventos (ej. Huelga: -5 sacos), no un
-// "rendimiento por saco" a multiplicar en el sitio de la llamada.
+// Devuelve la produccion final de sacos procesados para una cantidad de sacos verdes
+// (multiplo de proceso.loteEntrada), ya incluyendo el bonus/penalizacion absoluta de
+// eventos (ej. Huelga: -5 sacos). El ratio de conversion viene fijado por la receta
+// (loteEntrada -> loteSalida), no por un "rendimiento" fraccionario aplicado en caliente.
 function obtenerProduccionProcesada(proceso, cantidad) {
     if (!proceso) return Math.max(1, cantidad);
-    const rendimientoBase = proceso.rendimiento ?? 1;
+    const produccionBase = window.rules?.getProcessingOutput
+        ? window.rules.getProcessingOutput(proceso, cantidad)
+        : cantidad;
     const esIndustrial = proceso === procesos.TOSTADO_INDUSTRIAL;
     const bonusEvento = esIndustrial ? obtenerBonusRendimientoIndustrial() : 0;
-    const produccionBase = Math.round(cantidad * rendimientoBase);
     return Math.max(1, produccionBase + bonusEvento);
 }
 
@@ -351,6 +353,38 @@ function actualizarTrackMercado(tipoGrano) {
             <span class="mercado-track-valor">${valor}</span>
         </div>
     `).join('');
+}
+
+// Carril de casillas de reputacion por categoria de contrato (pequenos/medianos/
+// grandes): casillas llenas hasta jugador.reputacionClientes[categoria], vacias el
+// resto. Misma logica visual que actualizarTrackMercado, aplicada a un carril fijo
+// de 4 casillas en vez de un track de precios.
+function actualizarTrackReputacion(jugador) {
+    const contenedor = document.getElementById('reputacion-track');
+    if (!contenedor || !window.reputacionConfig) return;
+
+    const { casillasPorCarril, bonoPorCategoria } = window.reputacionConfig;
+    const categorias = [
+        { key: 'pequenos', etiqueta: 'Pequeños' },
+        { key: 'medianos', etiqueta: 'Medianos' },
+        { key: 'grandes', etiqueta: 'Grandes' }
+    ];
+    const reputacion = jugador?.reputacionClientes || {};
+
+    contenedor.innerHTML = categorias.map(({ key, etiqueta }) => {
+        const nivel = reputacion[key] || 0;
+        const casillasHTML = Array.from({ length: casillasPorCarril }, (_, indice) => `
+            <div class="reputacion-track-casilla ${indice < nivel ? 'activa' : ''}"></div>
+        `).join('');
+
+        return `
+            <div class="reputacion-track-fila">
+                <span class="reputacion-track-etiqueta">${etiqueta}</span>
+                <div class="reputacion-track-casillas">${casillasHTML}</div>
+                <span class="reputacion-track-bono" title="Bono de fidelidad">+${bonoPorCategoria[key] || 0}€</span>
+            </div>
+        `;
+    }).join('');
 }
 
 function actualizarEventoUI() {
@@ -461,6 +495,8 @@ function actualizarIU() {
     document.getElementById('pa-restantes').textContent = jugador.paRestantes;
     const contratosEl = document.getElementById('contratos');
     if (contratosEl) contratosEl.textContent = jugador.contratosCompletados || 0;
+    actualizarTrackReputacion(jugador);
+    actualizarGridInfraestructura();
 
     // Actualizar paneles superiores y inventarios de AMBOS jugadores
     jugadores.forEach((j, idx) => {
@@ -1117,12 +1153,17 @@ async function ejecutarVenta() {
         return;
     }
 
-    const ganancia = cantidad * precioUnitario;
+    // Bono fijo de la Cafetería Propia (loseta de infraestructura), si esta construida:
+    // +N€/saco de café verde vendido, sumado al precio de mercado real.
+    const bonoCafeteria = tieneLoseta(jugador, 'CAFETERIA')
+        ? (infraestructuraConfig.tipos.CAFETERIA.bonoVentaVerdePorSaco || 0) * cantidad
+        : 0;
+    const ganancia = (cantidad * precioUnitario) + bonoCafeteria;
     jugador.inventario[inventarioKey] -= cantidad;
     jugador.dinero += ganancia;
 
     const nombreVariedad = variedades[window.tipoVentaActual].nombre;
-    addLog(`Vendido ${cantidad} sacos de ${nombreVariedad}. Ganancia: ${ganancia} €.`, 'ganancia');
+    addLog(`Vendido ${cantidad} sacos de ${nombreVariedad}. Ganancia: ${ganancia} €.${bonoCafeteria > 0 ? ` (incluye +${bonoCafeteria}€ de Cafetería Propia)` : ''}`, 'ganancia');
 
     cerrarModalVenta();
     actualizarIU();
@@ -1237,6 +1278,8 @@ function cerrarModalTostado() {
     granoSeleccionadoTostadora = null;
 }
 
+// El input del modal cuenta LOTES de la receta (carta), no sacos sueltos: cada lote
+// consume proceso.loteEntrada sacos verdes y produce proceso.loteSalida tostados.
 function actualizarCosteTostadoModal() {
     if (!granoSeleccionadoTostadora) return;
     const jugador = obtenerJugadorActual();
@@ -1244,33 +1287,39 @@ function actualizarCosteTostadoModal() {
     const metodo = metodoSeleccionado ? metodoSeleccionado.value : 'TOSTADO_ARTESANAL';
     const proceso = procesos[metodo];
     const stockVerde = jugador.inventario[`verde_${granoSeleccionadoTostadora}`] || 0;
+    const loteEntrada = proceso.loteEntrada || 1;
+    const capacidadSacos = window.rules?.getProcessingCapacity
+        ? window.rules.getProcessingCapacity(proceso, stockVerde)
+        : Math.floor(stockVerde / loteEntrada) * loteEntrada;
+    const lotesMaximos = Math.max(1, capacidadSacos / loteEntrada);
+
     const inputCantidad = document.getElementById('modal-tostado-cantidad');
-    const maxPermitido = metodo === 'TOSTADO_INDUSTRIAL'
-        ? Math.min(stockVerde, proceso.capacidadMaxima)
-        : stockVerde;
-    inputCantidad.max = Math.max(1, maxPermitido);
-    if (parseInt(inputCantidad.value, 10) > maxPermitido) {
-        inputCantidad.value = maxPermitido;
+    inputCantidad.max = lotesMaximos;
+    if (parseInt(inputCantidad.value, 10) > lotesMaximos) {
+        inputCantidad.value = lotesMaximos;
     }
     if (!inputCantidad.value || parseInt(inputCantidad.value, 10) < 1) {
-        inputCantidad.value = Math.min(1, Math.max(1, maxPermitido));
+        inputCantidad.value = 1;
     }
-    const cantidad = Math.min(maxPermitido, parseInt(inputCantidad.value, 10) || 0);
-    const coste = cantidad * proceso.costeProcesado;
-    const produccion = cantidad ? obtenerProduccionProcesada(proceso, cantidad) : 0;
+
+    const lotes = capacidadSacos > 0 ? Math.min(lotesMaximos, parseInt(inputCantidad.value, 10) || 0) : 0;
+    const cantidadSacos = lotes * loteEntrada;
+    const coste = cantidadSacos * proceso.costeProcesado;
+    const produccion = lotes ? obtenerProduccionProcesada(proceso, cantidadSacos) : 0;
     document.getElementById('modal-tostado-coste').textContent = `${coste} €`;
-    document.getElementById('modal-tostado-produccion').textContent = cantidad
-        ? `${produccion} sacos (${metodo === 'TOSTADO_ARTESANAL' ? 'premium' : 'comerciales'})`
+    document.getElementById('modal-tostado-produccion').textContent = lotes
+        ? `${cantidadSacos} sacos verdes → ${produccion} sacos (${metodo === 'TOSTADO_ARTESANAL' ? 'premium' : 'comerciales'})`
         : '--';
 }
 
 async function confirmarTostado() {
     if (!granoSeleccionadoTostadora) return;
-    const cantidad = parseInt(document.getElementById('modal-tostado-cantidad').value, 10);
+    const lotes = parseInt(document.getElementById('modal-tostado-cantidad').value, 10);
     const metodoSeleccionado = document.querySelector('input[name="metodo-tostado"]:checked');
     const metodo = metodoSeleccionado ? metodoSeleccionado.value : null;
-    if (!metodo || !cantidad) return;
-    const exito = await procesarCafe(granoSeleccionadoTostadora, metodo, cantidad);
+    if (!metodo || !lotes) return;
+    const loteEntrada = procesos[metodo]?.loteEntrada || 1;
+    const exito = await procesarCafe(granoSeleccionadoTostadora, metodo, lotes * loteEntrada);
     if (exito) {
         cerrarModalTostado();
     }
@@ -1327,13 +1376,25 @@ async function confirmarComprarSilo() {
     await comprarSilo();
 }
 
+// Recalcula la capacidad total de almacenamiento a partir de silos comprados y, si
+// existe, el bono fijo del Almacén Ampliado (loseta de infraestructura) — unico punto
+// que escribe jugador.almacenamiento.capacidadTotal, para que ambas fuentes de bono
+// de capacidad sumen de forma consistente sin duplicar la formula.
+function recalcularCapacidadAlmacenamiento(jugador) {
+    const bonoAlmacen = tieneLoseta(jugador, 'ALMACEN_AMPLIADO')
+        ? (infraestructuraConfig.tipos.ALMACEN_AMPLIADO.bonoCapacidadSacos || 0)
+        : 0;
+    jugador.almacenamiento.capacidadTotal = almacenamientoConfig.capacidadBase +
+        (jugador.activos.silos * almacenamientoConfig.capacidadPorSilo) +
+        bonoAlmacen;
+}
+
 async function comprarSilo() {
     const jugador = obtenerJugadorActual();
 
     jugador.dinero -= almacenamientoConfig.costeSilo;
     jugador.activos.silos = (jugador.activos.silos || 0) + 1;
-    jugador.almacenamiento.capacidadTotal = almacenamientoConfig.capacidadBase +
-        (jugador.activos.silos * almacenamientoConfig.capacidadPorSilo);
+    recalcularCapacidadAlmacenamiento(jugador);
 
     addLog(
         `🏗️ Silo construido por ${almacenamientoConfig.costeSilo}€ - ` +
@@ -1348,6 +1409,116 @@ async function comprarSilo() {
 
 window.confirmarComprarSilo = confirmarComprarSilo;
 window.comprarSilo = comprarSilo;
+
+// ===================================
+// E3. LOSETAS DE INFRAESTRUCTURA
+// ===================================
+
+// Comprueba si el jugador tiene construida una loseta de un tipo concreto, sin
+// importar en que casilla del grid este — los efectos de las losetas (bono de venta,
+// descuento de procesado, bono de capacidad) no dependen de la posicion, solo de que
+// exista.
+function tieneLoseta(jugador, tipo) {
+    const grid = jugador?.activos?.infraestructura?.grid || [];
+    return grid.includes(tipo);
+}
+
+let casillaSeleccionadaInfraestructura = null;
+
+function abrirSelectorLoseta(casilla) {
+    const jugador = obtenerJugadorActual();
+    const grid = jugador.activos.infraestructura.grid;
+    const losetasConstruidas = grid.filter(Boolean).length;
+
+    if (grid[casilla]) return; // Casilla ya ocupada
+    if (losetasConstruidas >= infraestructuraConfig.limiteLosetas) {
+        mostrarAlerta(`Ya tienes el máximo de losetas permitidas (${infraestructuraConfig.limiteLosetas}).`, 'info');
+        return;
+    }
+    if (jugador.paRestantes < 1) {
+        mostrarAlerta('No tienes PA suficientes!', 'advertencia');
+        return;
+    }
+
+    casillaSeleccionadaInfraestructura = casilla;
+    const modal = document.getElementById('modalInfraestructura');
+    if (modal) modal.classList.add('mostrar');
+}
+
+function cerrarModalInfraestructura() {
+    const modal = document.getElementById('modalInfraestructura');
+    if (modal) modal.classList.remove('mostrar');
+    casillaSeleccionadaInfraestructura = null;
+}
+
+async function confirmarConstruirLoseta(tipo) {
+    if (casillaSeleccionadaInfraestructura === null) return;
+    const jugador = obtenerJugadorActual();
+    const tipoConfig = infraestructuraConfig.tipos[tipo];
+    if (!tipoConfig) return;
+
+    if (jugador.dinero < tipoConfig.costeConstruccion) {
+        await mostrarAlerta(`No tienes suficiente dinero. Necesitas ${tipoConfig.costeConstruccion}€.`, 'advertencia');
+        return;
+    }
+
+    await construirLoseta(tipo, casillaSeleccionadaInfraestructura);
+    cerrarModalInfraestructura();
+}
+
+async function construirLoseta(tipo, casilla) {
+    const jugador = obtenerJugadorActual();
+    const tipoConfig = infraestructuraConfig.tipos[tipo];
+    const grid = jugador.activos.infraestructura.grid;
+
+    jugador.dinero -= tipoConfig.costeConstruccion;
+    grid[casilla] = tipo;
+
+    // Bono de adyacencia: se calcula una unica vez al construir, comparando contra
+    // el estado del grid en este instante — nunca se recalcula ronda a ronda.
+    const vecinos = window.rules?.getGridVecinos
+        ? window.rules.getGridVecinos(casilla, infraestructuraConfig.tamanoGrid)
+        : [];
+    const vecinosOcupados = vecinos.filter((indice) => grid[indice]).length;
+    const bonoAdyacencia = vecinosOcupados * infraestructuraConfig.bonoAdyacencia;
+    if (bonoAdyacencia > 0) {
+        jugador.dinero += bonoAdyacencia;
+    }
+
+    if (tipo === 'ALMACEN_AMPLIADO') {
+        recalcularCapacidadAlmacenamiento(jugador);
+    }
+
+    addLog(
+        `🏗️ ${tipoConfig.nombre} construida por ${tipoConfig.costeConstruccion}€` +
+        (bonoAdyacencia > 0 ? ` (+${bonoAdyacencia}€ bono de adyacencia)` : ''),
+        'ganancia'
+    );
+
+    actualizarIU();
+    gastarPAyCambiarTurno(jugador, 1);
+    return true;
+}
+
+function actualizarGridInfraestructura() {
+    const contenedor = document.getElementById('infraestructura-grid');
+    if (!contenedor) return;
+    const jugador = obtenerJugadorActual();
+    const grid = jugador.activos.infraestructura.grid;
+
+    contenedor.innerHTML = grid.map((tipo, indice) => {
+        if (tipo) {
+            const nombre = infraestructuraConfig.tipos[tipo]?.nombre || tipo;
+            return `<div class="infraestructura-casilla ocupada" title="${nombre}">${nombre}</div>`;
+        }
+        return `<div class="infraestructura-casilla vacia" onclick="abrirSelectorLoseta(${indice})" title="Construir aquí">+</div>`;
+    }).join('');
+}
+
+window.abrirSelectorLoseta = abrirSelectorLoseta;
+window.cerrarModalInfraestructura = cerrarModalInfraestructura;
+window.confirmarConstruirLoseta = confirmarConstruirLoseta;
+window.construirLoseta = construirLoseta;
 
 // ===================================
 // F. ANIMACIÓN DE DINERO

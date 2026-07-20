@@ -44,6 +44,7 @@ let jugadores = [
         dinero: 5000,
         puntosVictoria: 0,
         contratosCompletados: 0,
+        reputacionClientes: { pequenos: 0, medianos: 0, grandes: 0 },
         paRestantes: 0,
         inventario: {
             verde_A: 0, // Grano Verde Nivel A (Robusta)
@@ -63,8 +64,10 @@ let jugadores = [
                 B: false,
                 E: false
             },
-            cafeterias_propias: 0,
-            silos: 0  // Número de silos comprados (+15 sacos cada uno)
+            silos: 0,  // Número de silos comprados (+15 sacos cada uno)
+            infraestructura: {
+                grid: Array(9).fill(null)  // Cuadricula 3x3: cada casilla null o el tipo de loseta construida
+            }
         },
         almacenamiento: {
             capacidadBase: 20,  // Capacidad gratis inicial
@@ -76,6 +79,7 @@ let jugadores = [
         dinero: 5000,
         puntosVictoria: 0,
         contratosCompletados: 0,
+        reputacionClientes: { pequenos: 0, medianos: 0, grandes: 0 },
         paRestantes: 0,
         inventario: {
             verde_A: 0,
@@ -95,8 +99,10 @@ let jugadores = [
                 B: false,
                 E: false
             },
-            cafeterias_propias: 0,
-            silos: 0  // Número de silos comprados (+15 sacos cada uno)
+            silos: 0,  // Número de silos comprados (+15 sacos cada uno)
+            infraestructura: {
+                grid: Array(9).fill(null)  // Cuadricula 3x3: cada casilla null o el tipo de loseta construida
+            }
         },
         almacenamiento: {
             capacidadBase: 20,  // Capacidad gratis inicial
@@ -166,31 +172,129 @@ const almacenamientoConfig = {
 // Exportar configuración
 window.almacenamientoConfig = almacenamientoConfig;
 
-// Definición de los procesos de transformación
+// ===================================
+// LOSETAS DE INFRAESTRUCTURA
+// ===================================
+// Cada edificio ocupa exactamente 1 casilla de una cuadricula personal 3x3 (9
+// casillas), en vez de solo "comprar y activar un flag" — es la version fisica de
+// las inversiones que ya proponia el README (Cafeteria, Centro de procesamiento,
+// Almacen ampliado), con sus efectos originales en % traducidos a bonos fijos en
+// euros (mismo patron que el evento "Pico de demanda", +20€/saco). Limite de 2
+// losetas por jugador, aunque el grid tenga 9 casillas libres, para dejar hueco a
+// futuros tipos sin tocar el limite. Construir una loseta junto a otra ya ocupada
+// (vecino ortogonal, no diagonal) da un bono unico de adyacencia en el momento de
+// construir — no se recalcula ronda a ronda.
+const infraestructuraConfig = {
+    tamanoGrid: 3,              // Cuadricula 3x3 = 9 casillas
+    limiteLosetas: 2,           // Maximo 2 edificios por jugador
+    bonoAdyacencia: 150,        // EUR fijos al construir junto a otra loseta ocupada
+    tipos: {
+        CAFETERIA: {
+            nombre: "Cafetería Propia",
+            costeConstruccion: 8000,
+            bonoVentaVerdePorSaco: 15   // Antes +20% venta café verde; ahora fijo en EUR/saco
+        },
+        CENTRO_PROCESAMIENTO: {
+            nombre: "Centro de Procesamiento",
+            costeConstruccion: 6000,
+            descuentoProcesadoPorSaco: 10  // Antes -15% coste procesado; ahora fijo en EUR/saco
+        },
+        ALMACEN_AMPLIADO: {
+            nombre: "Almacén Ampliado",
+            costeConstruccion: 4000,
+            bonoCapacidadSacos: 50      // Ya era entero en el README, sin cambios
+        }
+    }
+};
+
+window.infraestructuraConfig = infraestructuraConfig;
+
+// Definición de los procesos de transformación como "recetas de carta": cada una
+// convierte un lote fijo de sacos verdes en un lote fijo de sacos tostados (nunca una
+// fraccion redondeada de una cantidad arbitraria). En mesa fisica esto es literalmente
+// una carta: "5 sacos verdes -> 4 sacos tostados, coste 35E/saco verde, requiere
+// tostadora". Anadir un proceso nuevo (p.ej. fermentado) es imprimir una carta mas con
+// su propio loteEntrada/loteSalida, sin tocar ninguna formula.
+// Ambos procesos PIERDEN sacos al tostar (el tueste real siempre pierde masa por
+// evaporacion, nunca la gana): artesanal pierde mas (cuidado artesanal, menor volumen)
+// que industrial (mas eficiente en volumen, pero sigue perdiendo masa).
 const procesos = {
     TOSTADO_ARTESANAL: {
         nombre: "Tostado Artesanal",
         costeInversion: 2000,  // Comprar tostadora
-        costeProcesado: 35,    // Coste por saco procesado (antes 50)
+        costeProcesado: 35,    // Coste por saco verde de entrada
         tiempoProcesado: 1,
-        multiplicadorPrecio: 3.0,  // x3 el precio base
-        paRequeridos: 1,
-        rendimiento: 0.9       // Antes 0.8
+        loteEntrada: 5,        // Sacos verdes consumidos por lote
+        loteSalida: 4,         // Sacos tostados producidos por lote (ratio 0.8, pierde 20%)
+        lotesMaximos: null,    // Sin tope de lotes por accion
+        paRequeridos: 1
     },
-    TOSTADO_INDUSTRIAL: { 
-        nombre: "Tostado Industrial", 
-        costeInversion: 5000, 
+    TOSTADO_INDUSTRIAL: {
+        nombre: "Tostado Industrial",
+        costeInversion: 5000,
         costeProcesado: 30,
-        tiempoProcesado: 1, 
-        multiplicadorPrecio: 2.0,  // x2 el precio base
-        capacidadMaxima: 10,  // Puede procesar hasta 10 sacos a la vez
-        paRequeridos: 1,
-        rendimiento: 1.25
+        tiempoProcesado: 1,
+        loteEntrada: 10,       // Sacos verdes consumidos por lote
+        loteSalida: 9,         // Sacos tostados producidos por lote (ratio 0.9, pierde 10%)
+        lotesMaximos: 2,       // Hasta 2 lotes por accion (20 sacos verdes max)
+        paRequeridos: 1
     }
 };
-//    CERTIFICADO: { nombre: "Certificado (Extra)", costeInversion: 2000, tiempoProcesado: 1, multiplicadorPrecio: 1.2 }
+//    CERTIFICADO: { nombre: "Certificado (Extra)", costeInversion: 2000, tiempoProcesado: 1, loteEntrada: X, loteSalida: Y }
 
 window.procesos = procesos;
+
+// ===================================
+// PLANTILLAS DE CONTRATOS
+// ===================================
+// Cada plantilla es una "carta de contrato" impresa: cantidad, tipo de cafe y pago
+// son valores fijos, no derivados de una formula en tiempo de juego (antes
+// contratos.js calculaba el pago con 3 multiplicadores decimales encadenados
+// (rareza x volumen x proceso) que ademas producian una escala muy descompensada
+// entre variedades, p.ej. 1 saco de Geisha pagaba 9x mas que 1 saco de Robusta y
+// los contratos grandes de Geisha llegaban a pagar decenas de miles de euros muy
+// por encima del dinero inicial de 5000E). Los pagos de abajo estan reequilibrados
+// a un rango jugable, preservando el orden relativo: Geisha > Arabica > Robusta,
+// tostado > verde, mas cantidad = mas pago.
+const plantillasContratos = {
+    pequenos: [
+        { cantidad: 1, tipo: "verde", granos: ['A', 'B', 'E'], pagos: { A: 150, B: 300, E: 900 }, nombres: ["Mercado Local", "Cafeteria Vecina", "Comprador Privado"] },
+        { cantidad: 2, tipo: "verde", granos: ['A', 'B'], pagos: { A: 280, B: 550 }, nombres: ["Distribuidor Local", "Exportador Pequeño"] },
+        { cantidad: 3, tipo: "tostado_artesanal", granos: ['A', 'B'], pagos: { A: 350, B: 650 }, nombres: ["Boutique Local", "Cafeteria Premium"] },
+        { cantidad: 4, tipo: "verde", granos: ['A'], pagos: { A: 500 }, nombres: ["Mercado Local", "Distribuidor Local"] }
+    ],
+    medianos: [
+        { cantidad: 5, tipo: "verde", granos: ['A', 'B', 'E'], pagos: { A: 600, B: 1600, E: 5500 }, nombres: ["Mercado Local", "Distribuidor Local"] },
+        { cantidad: 6, tipo: "tostado_artesanal", granos: ['B', 'E'], pagos: { B: 2300, E: 7200 }, nombres: ["Boutique Local", "Cafeteria Premium"] },
+        { cantidad: 7, tipo: "tostado_industrial", granos: ['A', 'B'], pagos: { A: 1400, B: 2900 }, nombres: ["Supermercados Regionales", "Cadenas de Cafeterias"] },
+        { cantidad: 8, tipo: "verde", granos: ['A', 'B'], pagos: { A: 950, B: 2500 }, nombres: ["Distribuidor Local", "Mercado Local"] }
+    ],
+    grandes: [
+        { cantidad: 9, tipo: "tostado_industrial", granos: ['A', 'B'], pagos: { A: 1750, B: 3600 }, nombres: ["Supermercados Internacionales", "Cadenas Globales"] },
+        { cantidad: 10, tipo: "verde", granos: ['A', 'E'], pagos: { A: 1150, E: 9500 }, nombres: ["Mercado Local", "Distribuidor Local"] },
+        { cantidad: 11, tipo: "tostado_artesanal", granos: ['B', 'E'], pagos: { B: 4600, E: 11500 }, nombres: ["Boutique Local", "Exportacion Gourmet"] },
+        { cantidad: 12, tipo: "tostado_industrial", granos: ['A'], pagos: { A: 2300 }, nombres: ["Supermercados USA", "Cadenas Globales"] }
+    ]
+};
+
+window.plantillasContratos = plantillasContratos;
+
+// ===================================
+// REPUTACION DE CLIENTES
+// ===================================
+// Carril de casillas por categoria de contrato (pequenos/medianos/grandes), no un
+// contador numerico comparado contra umbrales: cada contrato cumplido de una
+// categoria avanza 1 casilla su carril; al llenar el carril se cobra un bono fijo en
+// euros y el carril vuelve a 0. Es la version fisica de "fidelizar clientes" del
+// mismo tipo de cliente (categoria), no de 13 clientes individuales distintos, para
+// que sean solo 3 carriles imprimibles por jugador. Bonos calibrados como el pago
+// medio real de cada categoria en plantillasContratos, redondeado a multiplos de 50.
+const reputacionConfig = {
+    casillasPorCarril: 4,
+    bonoPorCategoria: { pequenos: 450, medianos: 2750, grandes: 4900 }
+};
+
+window.reputacionConfig = reputacionConfig;
 
 // ===================================
 // EVENTOS DE RONDA

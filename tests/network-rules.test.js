@@ -9,14 +9,25 @@ const varieties = {
 };
 
 const processes = {
-    TOSTADO_ARTESANAL: { costeProcesado: 35 },
-    TOSTADO_INDUSTRIAL: { capacidadMaxima: 10, costeProcesado: 30 }
+    TOSTADO_ARTESANAL: { costeProcesado: 35, loteEntrada: 5, loteSalida: 4 },
+    TOSTADO_INDUSTRIAL: { costeProcesado: 30, loteEntrada: 10, loteSalida: 9, lotesMaximos: 2 }
 };
 
 const roasterCosts = {
     A: 1500,
     B: 2000,
     E: 2500
+};
+
+const infraestructuraConfig = {
+    tamanoGrid: 3,
+    limiteLosetas: 2,
+    bonoAdyacencia: 150,
+    tipos: {
+        CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 },
+        CENTRO_PROCESAMIENTO: { nombre: 'Centro de Procesamiento', costeConstruccion: 6000, descuentoProcesadoPorSaco: 10 },
+        ALMACEN_AMPLIADO: { nombre: 'Almacén Ampliado', costeConstruccion: 4000, bonoCapacidadSacos: 50 }
+    }
 };
 
 function createPlayer(overrides = {}) {
@@ -51,6 +62,7 @@ function createContext(overrides = {}) {
             partidaFinalizada: false,
             partidaIniciada: true
         },
+        infraestructuraConfig,
         isHost: true,
         playerIndex: 0,
         players: [createPlayer(), createPlayer()],
@@ -87,15 +99,16 @@ test('valida tostadoras usando activos.tostadoras y costes reales', () => {
 test('valida procesado con capacidad, stock y dinero', () => {
     const player = createPlayer({
         activos: { tostadoras: { A: true, B: false, E: false } },
-        dinero: 500,
-        inventario: { verde_A: 12 }
+        dinero: 1000,
+        inventario: { verde_A: 25 }
     });
     const context = createContext({ players: [player, createPlayer()] });
 
+    // loteEntrada 10, lotesMaximos 2 -> tope de 20 sacos aunque haya 25 en stock
     assert.equal(
         rules.validateAction(
             'PROCESAR_CAFE',
-            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 10 },
+            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 20 },
             context
         ),
         true
@@ -104,11 +117,92 @@ test('valida procesado con capacidad, stock y dinero', () => {
     assert.equal(
         rules.validateAction(
             'PROCESAR_CAFE',
-            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 11 },
+            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 25 },
             context
         ),
         false
     );
+
+    // cantidad que no es multiplo exacto del lote de entrada tambien es invalida
+    assert.equal(
+        rules.validateAction(
+            'PROCESAR_CAFE',
+            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 15 },
+            context
+        ),
+        false
+    );
+});
+
+test('valida construccion de losetas por dinero, casilla libre y limite de losetas', () => {
+    const grid = Array(9).fill(null);
+    const player = createPlayer({
+        dinero: 8000,
+        activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid } }
+    });
+    const context = createContext({ players: [player, createPlayer()] });
+
+    // Casilla libre, dinero suficiente -> valido
+    assert.equal(
+        rules.validateAction('CONSTRUIR_LOSETA', { tipo: 'CAFETERIA', casilla: 0 }, context),
+        true
+    );
+
+    // Dinero insuficiente para el Centro de Procesamiento (6000€) con solo 5000€
+    const playerPobre = createPlayer({
+        dinero: 5000,
+        activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid: Array(9).fill(null) } }
+    });
+    assert.equal(
+        rules.validateAction(
+            'CONSTRUIR_LOSETA',
+            { tipo: 'CENTRO_PROCESAMIENTO', casilla: 0 },
+            createContext({ players: [playerPobre, createPlayer()] })
+        ),
+        false
+    );
+
+    // Casilla ya ocupada -> invalido
+    const gridOcupado = Array(9).fill(null);
+    gridOcupado[0] = 'CAFETERIA';
+    const playerConLoseta = createPlayer({
+        dinero: 8000,
+        activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid: gridOcupado } }
+    });
+    assert.equal(
+        rules.validateAction(
+            'CONSTRUIR_LOSETA',
+            { tipo: 'ALMACEN_AMPLIADO', casilla: 0 },
+            createContext({ players: [playerConLoseta, createPlayer()] })
+        ),
+        false
+    );
+
+    // Limite de 2 losetas alcanzado -> invalido aunque la casilla este libre
+    const gridLleno = Array(9).fill(null);
+    gridLleno[0] = 'CAFETERIA';
+    gridLleno[1] = 'ALMACEN_AMPLIADO';
+    const playerLleno = createPlayer({
+        dinero: 8000,
+        activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid: gridLleno } }
+    });
+    assert.equal(
+        rules.validateAction(
+            'CONSTRUIR_LOSETA',
+            { tipo: 'CENTRO_PROCESAMIENTO', casilla: 2 },
+            createContext({ players: [playerLleno, createPlayer()] })
+        ),
+        false
+    );
+});
+
+test('getGridVecinos calcula vecinos ortogonales en una cuadricula 3x3', () => {
+    // Casilla 0 (esquina superior izquierda): solo vecinos derecha (1) y abajo (3)
+    assert.deepEqual(rules.getGridVecinos(0, 3).sort(), [1, 3]);
+    // Casilla 4 (centro): 4 vecinos ortogonales
+    assert.deepEqual(rules.getGridVecinos(4, 3).sort(), [1, 3, 5, 7]);
+    // Casilla 8 (esquina inferior derecha): solo vecinos arriba (5) e izquierda (7)
+    assert.deepEqual(rules.getGridVecinos(8, 3).sort(), [5, 7]);
 });
 
 test('solo deja iniciar ronda al jugador inicial cuando todos acabaron', () => {

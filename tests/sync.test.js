@@ -7,8 +7,8 @@ function createPlayer(overrides = {}) {
     return {
         activos: {
             tostadoras: { A: false, B: false, E: false },
-            cafeterias_propias: 0,
-            silos: 0
+            silos: 0,
+            infraestructura: { grid: Array(9).fill(null) }
         },
         dinero: 5000,
         inventario: {
@@ -42,7 +42,7 @@ test('el checksum cambia si diverge el dinero o los activos aunque PA/PV/ronda c
 
     const base = [createPlayer(), createPlayer()];
     const conMenosDinero = [createPlayer({ dinero: 4000 }), createPlayer()];
-    const conTostadora = [createPlayer({ activos: { tostadoras: { A: true, B: false, E: false }, cafeterias_propias: 0, silos: 0 } }), createPlayer()];
+    const conTostadora = [createPlayer({ activos: { tostadoras: { A: true, B: false, E: false }, silos: 0, infraestructura: { grid: Array(9).fill(null) } } }), createPlayer()];
 
     const checksumBase = gameSync.generateChecksum(gameState, base);
     assert.notEqual(checksumBase, gameSync.generateChecksum(gameState, conMenosDinero));

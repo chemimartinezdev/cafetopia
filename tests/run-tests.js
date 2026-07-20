@@ -50,8 +50,8 @@ function createContext(overrides = {}) {
         playerIndex: 0,
         players: [createPlayer(), createPlayer()],
         processes: {
-            TOSTADO_ARTESANAL: { costeProcesado: 35 },
-            TOSTADO_INDUSTRIAL: { capacidadMaxima: 10, costeProcesado: 30 }
+            TOSTADO_ARTESANAL: { costeProcesado: 35, loteEntrada: 5, loteSalida: 4 },
+            TOSTADO_INDUSTRIAL: { costeProcesado: 30, loteEntrada: 10, loteSalida: 9, lotesMaximos: 2 }
         },
         roasterCosts: {
             A: 1500,
@@ -182,15 +182,16 @@ run('validateAction compra tostadoras usando activos.tostadoras y costes reales'
 run('validateAction procesa cafe con capacidad, stock y dinero', () => {
     const player = createPlayer({
         activos: { tostadoras: { A: true, B: false, E: false } },
-        dinero: 500,
-        inventario: { verde_A: 12 }
+        dinero: 1000,
+        inventario: { verde_A: 25 }
     });
     const context = createContext({ players: [player, createPlayer()] });
 
+    // loteEntrada 10, lotesMaximos 2 -> tope de 20 sacos aunque haya 25 en stock
     assert.equal(
         rules.validateAction(
             'PROCESAR_CAFE',
-            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 10 },
+            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 20 },
             context
         ),
         true
@@ -199,7 +200,7 @@ run('validateAction procesa cafe con capacidad, stock y dinero', () => {
     assert.equal(
         rules.validateAction(
             'PROCESAR_CAFE',
-            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 11 },
+            { tipoGrano: 'A', tipoProceso: 'TOSTADO_INDUSTRIAL', cantidad: 25 },
             context
         ),
         false

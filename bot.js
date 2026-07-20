@@ -98,6 +98,34 @@
         return [{ actionType: 'COMPRAR_SILO', actionData: {} }];
     }
 
+    function candidatasConstruirLoseta(context) {
+        const { player, infraestructuraConfig } = context;
+        if (!infraestructuraConfig) return [];
+        const grid = player.activos?.infraestructura?.grid || [];
+        const tipos = Object.keys(infraestructuraConfig.tipos || {});
+        const candidatas = [];
+
+        grid.forEach((ocupada, casilla) => {
+            if (ocupada) return;
+            const vecinos = rules.getGridVecinos(casilla, infraestructuraConfig.tamanoGrid);
+            const vecinosOcupados = vecinos.filter((indice) => grid[indice]).length;
+            const bonoAdyacencia = vecinosOcupados * (infraestructuraConfig.bonoAdyacencia || 0);
+
+            tipos.forEach((tipo) => {
+                const tipoConfig = infraestructuraConfig.tipos[tipo];
+                candidatas.push({
+                    actionType: 'CONSTRUIR_LOSETA',
+                    actionData: { tipo, casilla },
+                    tipoConfig,
+                    coste: tipoConfig.costeConstruccion,
+                    bonoAdyacencia
+                });
+            });
+        });
+
+        return candidatas;
+    }
+
     function candidatasPasarTurno() {
         return [{ actionType: 'PASAR_TURNO', actionData: {} }];
     }
@@ -112,6 +140,7 @@
             ...candidatasProcesarCafe(context),
             ...candidatasCumplirContrato(context),
             ...candidatasComprarSilo(),
+            ...candidatasConstruirLoseta(context),
             ...candidatasPasarTurno()
         ];
 
@@ -119,6 +148,7 @@
             almacenamientoConfig: context.almacenamientoConfig,
             contracts: context.contracts,
             gameState: context.gameState,
+            infraestructuraConfig: context.infraestructuraConfig,
             isHost: context.isHost,
             playerIndex: context.playerIndex,
             players: context.players,
@@ -239,6 +269,9 @@
             case 'COMPRAR_SILO':
                 return -Infinity;
 
+            case 'CONSTRUIR_LOSETA':
+                return -Infinity;
+
             case 'PASAR_TURNO':
                 return -1;
 
@@ -325,6 +358,14 @@
                 const capacidadTotal = player.almacenamiento?.capacidadTotal ?? 20;
                 if (sacosTotal < capacidadTotal * 0.7) return -Infinity;
                 return 800;
+            }
+
+            case 'CONSTRUIR_LOSETA': {
+                // Solo compensa con bastante dinero libre (inversion grande, 4000-8000€);
+                // se prefiere la casilla con bono de adyacencia si hay varias disponibles.
+                const dineroLibre = rules.getMoney(player) - candidata.coste;
+                if (dineroLibre < 2000) return -Infinity;
+                return 600 + candidata.bonoAdyacencia;
             }
 
             case 'PASAR_TURNO':

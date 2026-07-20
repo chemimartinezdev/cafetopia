@@ -39,6 +39,9 @@
                 <div id="indicador-turno" class="indicador-turno-activo" style="background: #27ae60; color: white; padding: 8px; border-radius: 4px; margin: 10px 0; text-align: center; font-weight: bold;">
                     ⭐ ES TU TURNO ⭐
                 </div>
+                <div id="reputacion-track" class="reputacion-track"></div>
+                <h3>Infraestructura</h3>
+                <div id="infraestructura-grid" class="infraestructura-grid"></div>
 
                 <h3>1. Acciones de Cultivo (Coste 1 PA)</h3>
                 <button class="btn-accion btn-plantar" onclick="plantar('A')" title="Plantar Robusta (1 Ronda, 500€)">
@@ -208,20 +211,44 @@
             <div class="modal-tostado-metodos">
                 <label>
                     <input type="radio" name="metodo-tostado" value="TOSTADO_ARTESANAL" checked>
-                    Artesanal <span class="modal-tostado-detalle">Calidad alta, menor cantidad</span>
+                    Artesanal <span class="modal-tostado-detalle">Receta: 5 sacos verdes &rarr; 4 tostados</span>
                 </label>
                 <label>
                     <input type="radio" name="metodo-tostado" value="TOSTADO_INDUSTRIAL">
-                    Industrial <span class="modal-tostado-detalle">M&aacute;s cantidad, menor calidad</span>
+                    Industrial <span class="modal-tostado-detalle">Receta: 10 sacos verdes &rarr; 9 tostados (m&aacute;x. 2 lotes)</span>
                 </label>
             </div>
-            <label for="modal-tostado-cantidad">Cantidad a procesar</label>
+            <label for="modal-tostado-cantidad">Lotes a procesar</label>
             <input type="number" id="modal-tostado-cantidad" min="1" value="1">
             <p>Coste estimado: <strong id="modal-tostado-coste">0.00&euro;</strong></p>
             <p>Producci&oacute;n estimada: <strong id="modal-tostado-produccion">--</strong></p>
             <div class="modal-tostado-botones">
                 <button class="btn-modal-aceptar" onclick="confirmarTostado()">Procesar (1 PA)</button>
                 <button class="btn-modal-cancelar" onclick="cerrarModalTostado()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalInfraestructura">
+        <div class="modal-infraestructura-contenido">
+            <h3>Construir loseta</h3>
+            <p>Elige qué edificio construir en esta casilla:</p>
+            <div class="modal-infraestructura-opciones">
+                <button class="btn-accion" onclick="confirmarConstruirLoseta('CAFETERIA')">
+                    Cafetería Propia (8000€)<br>
+                    <small>+15€ por saco de café verde vendido</small>
+                </button>
+                <button class="btn-accion" onclick="confirmarConstruirLoseta('CENTRO_PROCESAMIENTO')">
+                    Centro de Procesamiento (6000€)<br>
+                    <small>-10€ de coste por saco procesado</small>
+                </button>
+                <button class="btn-accion" onclick="confirmarConstruirLoseta('ALMACEN_AMPLIADO')">
+                    Almacén Ampliado (4000€)<br>
+                    <small>+50 sacos de capacidad</small>
+                </button>
+            </div>
+            <div class="modal-tostado-botones">
+                <button class="btn-modal-cancelar" onclick="cerrarModalInfraestructura()">Cancelar</button>
             </div>
         </div>
     </div>

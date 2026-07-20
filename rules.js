@@ -180,17 +180,58 @@
         return costs[variety] || DEFAULT_ROASTER_COSTS[variety] || DEFAULT_ROASTER_COSTS.A;
     }
 
+    // Numero de lotes completos de una receta que caben en el stock disponible,
+    // respetando el tope de lotes por accion si la receta lo define (p.ej. industrial
+    // limitado a 2 lotes). Una receta sin loteEntrada procesa stock suelto (fallback
+    // para procesos legacy sin definir en cartas).
+    function getMaxBatches(process, stock) {
+        if (!process) return 0;
+        const loteEntrada = process.loteEntrada || 1;
+        const porStock = Math.floor((stock || 0) / loteEntrada);
+        const limite = Number.isFinite(process.lotesMaximos) ? process.lotesMaximos : Infinity;
+        return Math.max(0, Math.min(porStock, limite));
+    }
+
+    // Sacos verdes maximos que se pueden meter en la accion de procesado (multiplo
+    // exacto de loteEntrada), no una cantidad suelta como antes.
     function getProcessingCapacity(process, stock) {
         if (!process) return 0;
-        if (process.capacidadMaxima) {
-            return Math.min(stock, process.capacidadMaxima);
-        }
-        return stock;
+        const loteEntrada = process.loteEntrada || 1;
+        return getMaxBatches(process, stock) * loteEntrada;
     }
 
     function getProcessingCost(process, quantity) {
         if (!process || !Number.isFinite(quantity)) return 0;
         return (process.costeProcesado || 0) * quantity;
+    }
+
+    // Sacos tostados producidos al procesar `quantity` sacos verdes: quantity debe ser
+    // multiplo exacto de loteEntrada (se valida en validateAction/PROCESAR_CAFE).
+    function getProcessingOutput(process, quantity) {
+        if (!process || !Number.isFinite(quantity) || quantity <= 0) return 0;
+        const loteEntrada = process.loteEntrada || 1;
+        const loteSalida = Number.isFinite(process.loteSalida) ? process.loteSalida : loteEntrada;
+        const lotes = quantity / loteEntrada;
+        return Math.round(lotes * loteSalida);
+    }
+
+    // Indices de las casillas vecinas ortogonales (arriba/abajo/izquierda/derecha,
+    // nunca diagonal) de `casilla` en una cuadricula cuadrada de tamanoGrid x
+    // tamanoGrid, indexada por filas (0 = esquina superior izquierda). Se usa tanto
+    // para validar/calcular el bono de adyacencia al construir una loseta como para
+    // que el bot pueda puntuar casillas sin duplicar la logica.
+    function getGridVecinos(casilla, tamanoGrid) {
+        if (!Number.isInteger(casilla) || !Number.isInteger(tamanoGrid) || tamanoGrid <= 0) {
+            return [];
+        }
+        const fila = Math.floor(casilla / tamanoGrid);
+        const columna = casilla % tamanoGrid;
+        const vecinos = [];
+        if (fila > 0) vecinos.push(casilla - tamanoGrid);
+        if (fila < tamanoGrid - 1) vecinos.push(casilla + tamanoGrid);
+        if (columna > 0) vecinos.push(casilla - 1);
+        if (columna < tamanoGrid - 1) vecinos.push(casilla + 1);
+        return vecinos;
     }
 
     function canStartNextRound(players) {
@@ -295,6 +336,7 @@
                 const process = processes[tipoProceso];
                 const stock = player.inventario?.[getInventoryKey('verde', tipoGrano)] || 0;
                 const capacidad = getProcessingCapacity(process, stock);
+                const loteEntrada = process?.loteEntrada || 1;
                 const coste = getProcessingCost(process, cantidad);
 
                 return !!process &&
@@ -302,6 +344,7 @@
                     Number.isFinite(cantidad) &&
                     cantidad > 0 &&
                     cantidad <= capacidad &&
+                    cantidad % loteEntrada === 0 &&
                     getMoney(player) >= coste;
             }
 
@@ -320,6 +363,23 @@
                 const limiteSilos = context?.almacenamientoConfig?.limiteSilos ?? 5;
                 const costeSilo = context?.almacenamientoConfig?.costeSilo ?? 2500;
                 return silosActuales < limiteSilos && getMoney(player) >= costeSilo;
+            }
+
+            case 'CONSTRUIR_LOSETA': {
+                const infraConfig = context?.infraestructuraConfig || {};
+                const tipoConfig = (infraConfig.tipos || {})[actionData?.tipo];
+                const grid = player.activos?.infraestructura?.grid || [];
+                const losetasConstruidas = grid.filter(Boolean).length;
+                const casilla = actionData?.casilla;
+                const limiteLosetas = infraConfig.limiteLosetas ?? 2;
+
+                return !!tipoConfig &&
+                    losetasConstruidas < limiteLosetas &&
+                    Number.isInteger(casilla) &&
+                    casilla >= 0 &&
+                    casilla < grid.length &&
+                    !grid[casilla] &&
+                    getMoney(player) >= tipoConfig.costeConstruccion;
             }
 
             case 'PASAR_TURNO':
@@ -345,8 +405,11 @@
         getMoney,
         getOfferFactor,
         getPV,
+        getGridVecinos,
+        getMaxBatches,
         getProcessingCapacity,
         getProcessingCost,
+        getProcessingOutput,
         getRoasterCost,
         getRoundFactor,
         getRoasterMap,
