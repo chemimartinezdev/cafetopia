@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-09-03 (sesion 2)
+
+### Resumen
+Fases B, C y D del sistema de Laboratorio / Talleres / Cafe Mezcla (ideas #11-#12 de Chemi), sobre la infraestructura base de la Fase A (sesion 1). Ahora son mecanicas jugables: dos losetas nuevas en el grid 3x3 (Laboratorio y Taller) que desbloquean acciones de mejora permanente, y un 4o tipo de cafe (Blend). De paso se corrige un bug preexistente del evento Huelga.
+
+### Fase B -- Laboratorio + INVESTIGAR_VARIEDAD
+Archivos principales: `game.js`, `rules.js`, `actions.js`, `index.html`, `styles.css`, `bot.js`, `network-integration.js`, `network-actions-wrapper.js`
+
+- Loseta **LABORATORIO** (5000€) en `infraestructuraConfig.tipos`. Sin efecto pasivo: habilita la accion `INVESTIGAR_VARIEDAD`.
+- `investigacionVariedadesConfig` en `game.js`: 5 mejoras repetibles (1200€ + 1 PA c/u), cada una un "carta" con `{variedad, campo, delta}`: +1 saco Robusta / +1 saco Arabica / -400€ plantar Geisha / Arabica 1 ronda menos (`unico`) / +10€ venta Robusta. Los deltas se acumulan en `jugador.mejoras.variedades` y `rules.getVariedadesJugador` los SUMA encima de base+pais (nunca reemplaza). El snapshot de produccion se toma al plantar, asi que una mejora investigada despues solo afecta a plantaciones futuras -- el log del modal lo dice.
+- `case 'INVESTIGAR_VARIEDAD'` en `validateAction`: requiere `LABORATORIO` en el grid, dinero (`mejora.coste` si lo define, si no `cfg.coste`), y rechaza mejoras `unico` ya hechas.
+- `actions.js` seccion "E4": `investigarVariedad` (interna, patron `comprarSilo`), `abrirModalInvestigacion` / `renderModalInvestigacion` / `confirmarInvestigarVariedad`. `renderModalInfraestructura` nueva -> el modal de construccion se genera desde `infraestructuraConfig` (Laboratorio/Taller aparecen sin tocar el HTML, antes tenia 3 botones hardcoded). Botones `#btn-investigar` habilitado en `actualizarIU`.
+- Bot: `candidatasInvestigarVariedad`; scoring nivel 5 = `2000 + bonus` por campo (por encima de plantar/vender, por debajo de contratos/procesar); nivel 4 en `-Infinity`.
+
+### Fase C -- Taller + MEJORAR_INFRAESTRUCTURA (y fix del bug de Huelga)
+Archivos principales: `game.js`, `rules.js`, `actions.js`, `contratos.js`, `index.html`, `styles.css`, `bot.js`, `network-*.js`
+
+- Loseta **TALLER** (5000€). Habilita `MEJORAR_INFRAESTRUCTURA`.
+- `mejorasInfraestructuraConfig` en `game.js`: 10 mejoras en 4 familias con `efecto` = arbol de deltas que se suma en `jugador.mejoras`:
+  - **silos**: `silo_capacidad` (+3 sacos/silo, repetible), `silo_limite` (+1 al max de silos, `maxVeces: 3` -> tope 8).
+  - **tostadoras**: compra -300€ cada tostadora (`unico`); tostado industrial 9->10 por lote; tostado artesanal -10€/saco.
+  - **losetas**: `cafeteria_plus` / `centro_plus` / `almacen_plus` (1800€, `requiereLoseta` la base) doblan el efecto de la loseta ya construida.
+  - **eventos**: `def_plagas` (Plagas -2->-1), `def_huelga` (Huelga -5->-3).
+- Helpers nuevos en `rules.js`: `getCapacidadPorSilo`, `getLimiteSilos`, `getInfraTipoConfig` (deltas del Taller sobre el campo de efecto de una loseta), `getEventoEfectoMitigado` (reduce un efecto de evento negativo sin volverlo positivo). `case 'MEJORAR_INFRAESTRUCTURA'` en `validateAction` (TALLER, `requiereLoseta`, `unico`/`maxVeces`, dinero).
+- `case 'COMPRAR_SILO'` ahora usa el limite efectivo; `recalcularCapacidadAlmacenamiento` / `ejecutarVenta` / `procesarCafe` usan `getInfraTipoConfig` para el bono/descuento de la loseta.
+- **Bug de Huelga corregido:** `procesarCafe` (`contratos.js`) usaba `getProcessingOutput` directo, asi que el evento Huelga (`rendimientoIndustrialBonus: -5`) solo afectaba al texto del modal, no al procesado real. Ahora llama a `obtenerProduccionProcesada` (movida a `window`, con 4o parametro `jugador` para la mitigacion). `obtenerBonusProduccion` / `obtenerBonusRendimientoIndustrial` (`actions.js`) refactorizadas para recibir `jugador` y aplicar la defensa del Taller via `rules.getEventoEfectoMitigado`.
+- `actions.js` seccion "E5": `mejorarInfraestructura`, `aplicarEfectoMejora` (recorre el arbol de `efecto` y suma cada delta hoja), modal agrupado por familia (`renderModalTaller`). Bot: `candidatasMejorarInfraestructura`, scoring nivel 5 por familia.
+
+### Fase D -- Cafe Mezcla "Blend"
+Archivos principales: `game.js`, `rules.js`, `actions.js`, `index.html`, `styles.css`, `bot.js`, `network-*.js`, `tests/e2e/game.spec.js`
+
+- Constante `BLEND = 'M'` y entrada en `variedades`: no cultivable (`costePlantacion: null`), `precioVentaEmergencia: 260` (entre Arabica y Geisha), `costeAlmacenamiento: 35`.
+- **Refactor de los tramos de oferta**: estaban hardcoded literalmente en 4 funciones de `rules.js` (`{A:[4,8,14], B:[3,6,10], E:[2,4,6]}`). Ahora fuente unica `OFFER_TRAMOS_POR_VARIEDAD` (helper `getTramosOferta`), con `M` = tramos de Arabica y `default` para variedades no listadas. `MARKET_TRACK_CASILLAS` gana la fila `M` (8 casillas, basePrice 260).
+- Receta `BLEND_CASA` en `procesos`: `esBlend: true`, `granosEntrada: {A: 2, B: 1}`, `loteSalida: 3` (mezclar NO pierde masa, 3->3), `costeProcesado: 20`. Es una **accion propia** (`MEZCLAR_BLEND` / `mezclarBlend`), NO pasa por `procesarCafe` -- por eso `granosEntrada` con varios granos y salida distinta no rompen ningun supuesto.
+- Solo `verde_M` como clave de inventario nueva (x2 jugadores). El blend no se tuesta en esta version. `pagarMantenimiento` lo cuenta en el exceso de almacen automaticamente (`for..in` + `startsWith('verde_')`).
+- Desbloqueo: mejora `desarrollar_blend` (2000€, `efecto: 'blend'`) en `investigacionVariedadesConfig` -> pone `jugador.mejoras.blendDesbloqueado = true`. `blendDisponible(jugador)` = loseta LABORATORIO + blend desbloqueado.
+- `case 'MEZCLAR_BLEND'` en `validateAction` (LABORATORIO, `blendDesbloqueado`, lotes entero > 0, stock de cada grano, dinero). `case 'PLANTAR'` ahora rechaza variedades con `costePlantacion == null`.
+- UI: fila "Blend" en las 2 tablas de inventario (solo columna Verde), boton "Vender Blend", tarjeta "Blend de la Casa" en el panel de procesamiento, `#modalBlend` (receta + lotes + coste). `recalcularPreciosMercado` / `actualizarPanelMercado` iteran `[ROBUSTA, ARABICA, GEISHA, BLEND]`.
+- Bot: `candidatasMezclarBlend` (1 candidata con lotes maximos); `candidatasPlantar` filtra las no cultivables; `candidatasProcesarCafe` filtra `esBlend`. Scoring nivel 5 solo si el precio del Blend supera el coste de mezcla por saco.
+
+### Verificacion realizada
+
+- `npm test` (`tests/run-tests.js`): 15/15 ok
+- `node --test tests/rules.test.js tests/network-rules.test.js tests/bot.test.js tests/sync.test.js`: 97/97 ok (31 tests nuevos de las 3 fases: deltas de mejoras encima de pais, pisos, INVESTIGAR_VARIEDAD, MEJORAR_INFRAESTRUCTURA por familia/requiereLoseta/maxVeces, `getCapacidadPorSilo`/`getLimiteSilos`/`getInfraTipoConfig`/`getEventoEfectoMitigado`, tramos de oferta unicos + `default`, `getMarketTrack` de M, MEZCLAR_BLEND, PLANTAR rechaza BLEND, bot no planta/procesa/mezcla el blend indebidamente)
+- `npx playwright test`: 3/3 ok (el test de mercado ahora comprueba tambien `#precio-mercado-M`)
+- Verificacion en navegador real (Playwright, borrada tras pasar): investigar aplica el delta y afecta a cosechas futuras; la mejora unica se rechaza al segundo intento; mejora de silos sube la capacidad al instante y el limite de silos hasta 8 (con maxVeces); **el bug de Huelga: 1 lote industrial da 9 sacos, con Huelga 4, con def_huelga 6**; `cafeteria_plus` dobla el bono; `def_plagas` mitiga -2 a -1 en la cosecha; el Blend aparece en el mercado con precio y track propios; mezclar consume 2A+1B y produce 3M sin perder masa (coste 60€/lote); sin desbloquear el blend no hace nada; `verde_M` cuenta para Don Miguel a 35€/saco; CONSTRUIR_LOSETA('LABORATORIO') + INVESTIGAR_VARIEDAD se sincronizan host->cliente
+
 ## 2026-09-03 (sesion 1)
 
 ### Resumen

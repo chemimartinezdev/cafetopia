@@ -1427,7 +1427,8 @@ h1 {
     color: #7f8c8d;
 }
 
-#modalTostado input[type="number"] {
+#modalTostado input[type="number"],
+#modalBlend input[type="number"] {
     width: 100%;
     padding: 10px;
     border: 2px solid #e9ecef;
@@ -1486,7 +1487,10 @@ h1 {
     font-weight: bold;
 }
 
-#modalInfraestructura {
+#modalInfraestructura,
+#modalInvestigacion,
+#modalTaller,
+#modalBlend {
     display: none;
     position: fixed;
     inset: 0;
@@ -1498,7 +1502,10 @@ h1 {
     animation: fadeIn 0.2s ease-out;
 }
 
-#modalInfraestructura.mostrar {
+#modalInfraestructura.mostrar,
+#modalInvestigacion.mostrar,
+#modalTaller.mostrar,
+#modalBlend.mostrar {
     display: flex;
 }
 
@@ -1524,6 +1531,36 @@ h1 {
     flex-direction: column;
     gap: 10px;
     margin-bottom: 15px;
+}
+
+/* Modal del Taller: mas ancho, mejoras agrupadas por familia */
+.modal-taller-contenido {
+    width: 560px;
+    max-height: 85vh;
+    overflow-y: auto;
+}
+
+.modal-taller-opciones {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 15px;
+}
+
+.taller-familia {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.taller-familia h4 {
+    margin: 0;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #7f8c8d;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 4px;
 }
 
 /* ================================

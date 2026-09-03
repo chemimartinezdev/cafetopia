@@ -19,6 +19,9 @@ function guardarFuncionesOriginales() {
     funcionesOriginales.iniciarRonda = window.iniciarRonda;
     funcionesOriginales.comprarSilo = window.comprarSilo;
     funcionesOriginales.construirLoseta = window.construirLoseta;
+    funcionesOriginales.investigarVariedad = window.investigarVariedad;
+    funcionesOriginales.mejorarInfraestructura = window.mejorarInfraestructura;
+    funcionesOriginales.mezclarBlend = window.mezclarBlend;
 
     console.log('✅ Funciones originales guardadas:', Object.keys(funcionesOriginales));
 }
@@ -257,6 +260,42 @@ async function construirLosetaWrapper(tipo, casilla) {
     return await networkAction('CONSTRUIR_LOSETA', { tipo, casilla });
 }
 
+async function investigarVariedadWrapper(mejoraId) {
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        const fn = obtenerFuncionOriginal('investigarVariedad');
+        if (typeof fn === 'function') {
+            return await fn(mejoraId);
+        }
+        return;
+    }
+
+    return await networkAction('INVESTIGAR_VARIEDAD', { mejoraId });
+}
+
+async function mejorarInfraestructuraWrapper(mejoraId) {
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        const fn = obtenerFuncionOriginal('mejorarInfraestructura');
+        if (typeof fn === 'function') {
+            return await fn(mejoraId);
+        }
+        return;
+    }
+
+    return await networkAction('MEJORAR_INFRAESTRUCTURA', { mejoraId });
+}
+
+async function mezclarBlendWrapper(lotes) {
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        const fn = obtenerFuncionOriginal('mezclarBlend');
+        if (typeof fn === 'function') {
+            return await fn(lotes);
+        }
+        return;
+    }
+
+    return await networkAction('MEZCLAR_BLEND', { lotes });
+}
+
 async function iniciarRondaWrapper() {
     console.log('🔄 iniciarRondaWrapper() llamado');
     console.log('📡 gameNetwork:', gameNetwork ? `modo: ${gameNetwork.gameMode}` : 'undefined');
@@ -296,6 +335,9 @@ function aplicarWrappersDeRed() {
     window.iniciarRonda = iniciarRondaWrapper;
     window.comprarSilo = comprarSiloWrapper;
     window.construirLoseta = construirLosetaWrapper;
+    window.investigarVariedad = investigarVariedadWrapper;
+    window.mejorarInfraestructura = mejorarInfraestructuraWrapper;
+    window.mezclarBlend = mezclarBlendWrapper;
 
     console.log('✅ Wrappers de red aplicados');
 }

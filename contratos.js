@@ -308,9 +308,10 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
 
   const lotes = cantidad / loteEntrada;
   // Descuento fijo del Centro de Procesamiento (loseta de infraestructura), si esta
-  // construido: -N€/saco procesado, con suelo en 0 (nunca coste negativo).
+  // construido: -N€/saco procesado, con suelo en 0 (nunca coste negativo). El delta
+  // del Taller (centro_plus) lo dobla via rules.getInfraTipoConfig.
   const descuentoCentro = tieneLoseta(jugador, 'CENTRO_PROCESAMIENTO')
-    ? (infraestructuraConfig.tipos.CENTRO_PROCESAMIENTO.descuentoProcesadoPorSaco || 0) * cantidad
+    ? (window.rules.getInfraTipoConfig(jugador, 'CENTRO_PROCESAMIENTO', infraestructuraConfig.tipos.CENTRO_PROCESAMIENTO).descuentoProcesadoPorSaco || 0) * cantidad
     : 0;
   const costeTotal = Math.max(0, (cantidad * proceso.costeProcesado) - descuentoCentro);
 
@@ -322,9 +323,14 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   jugador.dinero -= costeTotal;
   jugador.inventario[inventarioVerdeKey] -= cantidad;
 
-  const produccionSacos = window.rules?.getProcessingOutput
-    ? window.rules.getProcessingOutput(proceso, cantidad)
-    : lotes * (proceso.loteSalida ?? loteEntrada);
+  // Produccion final: ratio de la receta + penalizacion del evento Huelga (mitigada
+  // por la defensa del Taller). Antes usaba getProcessingOutput directo -> la Huelga
+  // solo afectaba al texto del modal, no al procesado real (bug corregido).
+  const produccionSacos = window.obtenerProduccionProcesada
+    ? window.obtenerProduccionProcesada(proceso, cantidad, tipoProceso, jugador)
+    : (window.rules?.getProcessingOutput
+        ? window.rules.getProcessingOutput(proceso, cantidad)
+        : lotes * (proceso.loteSalida ?? loteEntrada));
 
   const baseKey = tipoProceso === 'TOSTADO_ARTESANAL' ? 'tostado_artesanal' : 'tostado_industrial';
   const inventarioProcesadoKey = `${baseKey}_${tipoGrano}`;

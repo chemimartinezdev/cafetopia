@@ -28,15 +28,18 @@
     function candidatasPlantar(context) {
         const { player, varieties } = context;
         const variedadesJugador = rules.getVariedadesJugador(player, varieties);
-        return Object.keys(varieties).map((tipo) => {
-            const variedad = variedadesJugador[tipo];
-            return {
-                actionType: 'PLANTAR',
-                actionData: { tipo },
-                variedad,
-                coste: variedad.costePlantacion || 0
-            };
-        });
+        return Object.keys(varieties)
+            // costePlantacion null => no cultivable (BLEND): no genera candidata de plantar
+            .filter((tipo) => variedadesJugador[tipo].costePlantacion != null)
+            .map((tipo) => {
+                const variedad = variedadesJugador[tipo];
+                return {
+                    actionType: 'PLANTAR',
+                    actionData: { tipo },
+                    variedad,
+                    coste: variedad.costePlantacion || 0
+                };
+            });
     }
 
     function candidatasVender(context) {
@@ -73,6 +76,7 @@
             if (stock <= 0) return;
             Object.keys(processes).forEach((tipoProceso) => {
                 const process = procesosJugador[tipoProceso];
+                if (process.esBlend) return; // el blend es una accion propia (MEZCLAR_BLEND), no PROCESAR_CAFE
                 const capacidad = rules.getProcessingCapacity(process, stock);
                 if (capacidad <= 0) return;
                 const coste = rules.getProcessingCost(process, capacidad);
@@ -129,6 +133,39 @@
         return candidatas;
     }
 
+    function candidatasInvestigarVariedad(context) {
+        const cfg = context.investigacionVariedadesConfig;
+        if (!cfg || !cfg.mejoras) return [];
+        return cfg.mejoras.map((mejora) => ({
+            actionType: 'INVESTIGAR_VARIEDAD',
+            actionData: { mejoraId: mejora.id },
+            mejora,
+            coste: cfg.coste
+        }));
+    }
+
+    function candidatasMejorarInfraestructura(context) {
+        const cfg = context.mejorasInfraestructuraConfig;
+        if (!cfg || !cfg.mejoras) return [];
+        return cfg.mejoras.map((mejora) => ({
+            actionType: 'MEJORAR_INFRAESTRUCTURA',
+            actionData: { mejoraId: mejora.id },
+            mejora,
+            coste: mejora.coste
+        }));
+    }
+
+    function candidatasMezclarBlend(context) {
+        const { player, processes } = context;
+        const receta = (processes || {}).BLEND_CASA;
+        if (!receta || !receta.granosEntrada) return [];
+        const lotesMax = Math.min(...Object.keys(receta.granosEntrada).map((g) =>
+            Math.floor((player.inventario?.[getInventoryKey('verde', g)] || 0) / receta.granosEntrada[g])));
+        if (!Number.isFinite(lotesMax) || lotesMax < 1) return [];
+        const coste = receta.loteEntradaTotal * lotesMax * receta.costeProcesado;
+        return [{ actionType: 'MEZCLAR_BLEND', actionData: { lotes: lotesMax }, lotes: lotesMax, coste }];
+    }
+
     function candidatasPasarTurno() {
         return [{ actionType: 'PASAR_TURNO', actionData: {} }];
     }
@@ -144,6 +181,9 @@
             ...candidatasCumplirContrato(context),
             ...candidatasComprarSilo(),
             ...candidatasConstruirLoseta(context),
+            ...candidatasInvestigarVariedad(context),
+            ...candidatasMejorarInfraestructura(context),
+            ...candidatasMezclarBlend(context),
             ...candidatasPasarTurno()
         ];
 
@@ -152,6 +192,8 @@
             contracts: context.contracts,
             gameState: context.gameState,
             infraestructuraConfig: context.infraestructuraConfig,
+            investigacionVariedadesConfig: context.investigacionVariedadesConfig,
+            mejorasInfraestructuraConfig: context.mejorasInfraestructuraConfig,
             isHost: context.isHost,
             playerIndex: context.playerIndex,
             players: context.players,
@@ -275,6 +317,15 @@
             case 'CONSTRUIR_LOSETA':
                 return -Infinity;
 
+            case 'INVESTIGAR_VARIEDAD':
+                return -Infinity;
+
+            case 'MEJORAR_INFRAESTRUCTURA':
+                return -Infinity;
+
+            case 'MEZCLAR_BLEND':
+                return -Infinity;
+
             case 'PASAR_TURNO':
                 return -1;
 
@@ -369,6 +420,43 @@
                 const dineroLibre = rules.getMoney(player) - candidata.coste;
                 if (dineroLibre < 2000) return -Infinity;
                 return 600 + candidata.bonoAdyacencia;
+            }
+
+            case 'INVESTIGAR_VARIEDAD': {
+                // Solo con dinero de sobra tras el coste. Prioriza mejoras de saco
+                // (impacto recurrente en cada cosecha) sobre las de coste/tiempo puntual.
+                // Se puntua por encima de PLANTAR/VENDER: una mejora permanente rinde
+                // toda la partida, no solo esta ronda.
+                const dineroLibre = rules.getMoney(player) - candidata.coste;
+                if (dineroLibre < 3000) return -Infinity;
+                const bonus = candidata.mejora.campo === 'produccionSacos' ? 1200
+                    : candidata.mejora.campo === 'tiempoCrecimiento' ? 900 : 500;
+                return 2000 + bonus;
+            }
+
+            case 'MEJORAR_INFRAESTRUCTURA': {
+                // Inversion permanente, valorada por encima de plantar/vender pero por
+                // debajo de contratos/procesar. Las familias mas fiables (silos/losetas/
+                // tostadoras) pesan mas; la defensa de eventos solo si compensa el gasto.
+                const dineroLibre = rules.getMoney(player) - candidata.coste;
+                if (dineroLibre < 3000) return -Infinity;
+                const familia = candidata.mejora.familia;
+                const bonus = familia === 'silos' ? 900
+                    : familia === 'losetas' ? 800
+                    : familia === 'tostadoras' ? 700
+                    : 400; // eventos
+                return 1800 + bonus;
+            }
+
+            case 'MEZCLAR_BLEND': {
+                // Solo si el precio de mercado del Blend supera el coste de la mezcla
+                // por saco producido, y hay stock de sobra de los granos de entrada.
+                const precioBlend = context.marketPrices?.M || 0;
+                const receta = context.processes?.BLEND_CASA;
+                if (!receta) return -Infinity;
+                const costePorSaco = (receta.loteEntradaTotal * receta.costeProcesado) / receta.loteSalida;
+                if (precioBlend <= costePorSaco) return -Infinity;
+                return 900 + (precioBlend - costePorSaco) * candidata.lotes;
             }
 
             case 'PASAR_TURNO':

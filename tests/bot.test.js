@@ -5,12 +5,14 @@ const bot = require('../bot.js');
 const VARIETIES = {
     A: { nombre: 'Robusta', costePlantacion: 500, tiempoCrecimiento: 1, produccionSacos: 5, precioVentaEmergencia: 60, costeAlmacenamiento: 20 },
     B: { nombre: 'Arábica', costePlantacion: 1000, tiempoCrecimiento: 2, produccionSacos: 3, precioVentaEmergencia: 200, costeAlmacenamiento: 30 },
-    E: { nombre: 'Geisha', costePlantacion: 3000, tiempoCrecimiento: 4, produccionSacos: 1, precioVentaEmergencia: 400, costeAlmacenamiento: 50 }
+    E: { nombre: 'Geisha', costePlantacion: 3000, tiempoCrecimiento: 4, produccionSacos: 1, precioVentaEmergencia: 400, costeAlmacenamiento: 50 },
+    M: { nombre: 'Blend de la Casa', costePlantacion: null, tiempoCrecimiento: null, produccionSacos: 0, precioVentaEmergencia: 260, costeAlmacenamiento: 35 }
 };
 
 const PROCESSES = {
     TOSTADO_ARTESANAL: { nombre: 'Tostado Artesanal', costeProcesado: 35, paRequeridos: 1, loteEntrada: 5, loteSalida: 4 },
-    TOSTADO_INDUSTRIAL: { nombre: 'Tostado Industrial', costeProcesado: 30, paRequeridos: 1, loteEntrada: 10, loteSalida: 9, lotesMaximos: 2 }
+    TOSTADO_INDUSTRIAL: { nombre: 'Tostado Industrial', costeProcesado: 30, paRequeridos: 1, loteEntrada: 10, loteSalida: 9, lotesMaximos: 2 },
+    BLEND_CASA: { nombre: 'Blend de la Casa', esBlend: true, requiereLaboratorio: true, granosEntrada: { A: 2, B: 1 }, loteEntradaTotal: 3, loteSalida: 3, salidaKey: 'verde_M', costeProcesado: 20, paRequeridos: 1 }
 };
 
 const ROASTER_COSTS = { A: 1500, B: 2000, E: 2500 };
@@ -54,13 +56,36 @@ function createPlayer(overrides = {}) {
             tostado_industrial_E: 0,
             verde_A: 0,
             verde_B: 0,
-            verde_E: 0
+            verde_E: 0,
+            verde_M: 0
         },
         paRestantes: 3,
         puntosVictoria: 0,
         ...overrides
     };
 }
+
+const INVESTIGACION_CONFIG = {
+    coste: 1200,
+    paRequeridos: 1,
+    mejoras: [
+        { id: 'robusta_saco', variedad: 'A', campo: 'produccionSacos', delta: 1 },
+        { id: 'arabica_saco', variedad: 'B', campo: 'produccionSacos', delta: 1 },
+        { id: 'geisha_barata', variedad: 'E', campo: 'costePlantacion', delta: -400 },
+        { id: 'arabica_rapida', variedad: 'B', campo: 'tiempoCrecimiento', delta: -1, unico: true },
+        { id: 'robusta_precio', variedad: 'A', campo: 'precioVentaEmergencia', delta: 10 }
+    ]
+};
+
+const MEJORAS_INFRA_CONFIG = {
+    paRequeridos: 1,
+    mejoras: [
+        { id: 'silo_capacidad', familia: 'silos', coste: 1500, repetible: true, efecto: { infra: { capacidadPorSilo: 3 } } },
+        { id: 'silo_limite', familia: 'silos', coste: 2500, maxVeces: 3, efecto: { infra: { limiteSilos: 1 } } },
+        { id: 'tostadora_barata', familia: 'tostadoras', coste: 1000, unico: true, efecto: { roasterCosts: { A: -300, B: -300, E: -300 } } },
+        { id: 'def_plagas', familia: 'eventos', coste: 1500, unico: true, efecto: { eventos: { plagas: 1 } } }
+    ]
+};
 
 function createContext(overrides = {}) {
     const player = overrides.player || createPlayer();
@@ -69,6 +94,8 @@ function createContext(overrides = {}) {
         contracts: [],
         gameState: { partidaFinalizada: false, jugadorInicial: 0 },
         infraestructuraConfig: INFRAESTRUCTURA_CONFIG,
+        investigacionVariedadesConfig: INVESTIGACION_CONFIG,
+        mejorasInfraestructuraConfig: MEJORAS_INFRA_CONFIG,
         isHost: true,
         marketPrices: { A: 70, B: 220, E: 450 },
         player,
@@ -164,6 +191,103 @@ test('generarAccionesLegales excluye CONSTRUIR_LOSETA al llegar al límite de lo
     const acciones = bot.generarAccionesLegales(context);
     const construir = acciones.filter((a) => a.actionType === 'CONSTRUIR_LOSETA');
     assert.equal(construir.length, 0);
+});
+
+test('generarAccionesLegales no incluye INVESTIGAR_VARIEDAD sin laboratorio', () => {
+    const player = createPlayer({ dinero: 20000 });
+    const context = createContext({ player });
+    const acciones = bot.generarAccionesLegales(context);
+    assert.equal(acciones.some((a) => a.actionType === 'INVESTIGAR_VARIEDAD'), false);
+});
+
+test('generarAccionesLegales incluye una INVESTIGAR_VARIEDAD por mejora con laboratorio y dinero', () => {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const player = createPlayer({
+        dinero: 20000,
+        activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } }
+    });
+    const context = createContext({ player });
+    const acciones = bot.generarAccionesLegales(context);
+    const inv = acciones.filter((a) => a.actionType === 'INVESTIGAR_VARIEDAD');
+    assert.equal(inv.length, INVESTIGACION_CONFIG.mejoras.length);
+});
+
+test('decidirAccion nivel muy_dificil investiga con laboratorio y dinero de sobra', () => {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const player = createPlayer({
+        dinero: 20000,
+        activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } }
+    });
+    // sin contratos que cumplir ni stock que vender: la investigacion debe ganar
+    const context = createContext({ player, nivel: 'muy_dificil', contracts: [] });
+    const accion = bot.decidirAccion(context);
+    assert.equal(accion.actionType, 'INVESTIGAR_VARIEDAD');
+});
+
+test('generarAccionesLegales no incluye MEJORAR_INFRAESTRUCTURA sin taller', () => {
+    const player = createPlayer({ dinero: 20000 });
+    const context = createContext({ player });
+    assert.equal(context && bot.generarAccionesLegales(context).some((a) => a.actionType === 'MEJORAR_INFRAESTRUCTURA'), false);
+});
+
+test('generarAccionesLegales incluye MEJORAR_INFRAESTRUCTURA con taller (respetando requiereLoseta y maxVeces)', () => {
+    const grid = Array(9).fill(null); grid[0] = 'TALLER';
+    const player = createPlayer({
+        dinero: 20000,
+        activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } }
+    });
+    const context = createContext({ player });
+    const mejoras = bot.generarAccionesLegales(context).filter((a) => a.actionType === 'MEJORAR_INFRAESTRUCTURA');
+    // MEJORAS_INFRA_CONFIG tiene 4; ninguna requiere loseta base -> las 4 son legales
+    assert.equal(mejoras.length, 4);
+});
+
+test('decidirAccion nivel muy_dificil mejora infraestructura con taller y dinero sobrado', () => {
+    const grid = Array(9).fill(null); grid[0] = 'TALLER';
+    const player = createPlayer({
+        dinero: 20000,
+        activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } }
+    });
+    const context = createContext({ player, nivel: 'muy_dificil', contracts: [] });
+    const accion = bot.decidirAccion(context);
+    assert.equal(accion.actionType, 'MEJORAR_INFRAESTRUCTURA');
+});
+
+test('candidatasPlantar no genera candidata para el BLEND (no cultivable)', () => {
+    const player = createPlayer({ dinero: 99999 });
+    const context = createContext({ player });
+    const plantar = bot.generarAccionesLegales(context).filter((a) => a.actionType === 'PLANTAR');
+    assert.equal(plantar.some((a) => a.actionData.tipo === 'M'), false);
+});
+
+test('candidatasProcesarCafe no incluye la receta BLEND_CASA', () => {
+    const player = createPlayer({
+        activos: { tostadoras: { A: true, B: true, E: true }, silos: 0, infraestructura: { grid: Array(9).fill(null) } },
+        inventario: { ...createPlayer().inventario, verde_A: 20, verde_B: 20 }
+    });
+    const context = createContext({ player });
+    const procesar = bot.generarAccionesLegales(context).filter((a) => a.actionType === 'PROCESAR_CAFE');
+    assert.equal(procesar.some((a) => a.actionData.tipoProceso === 'BLEND_CASA'), false);
+});
+
+test('generarAccionesLegales no incluye MEZCLAR_BLEND sin laboratorio ni blendDesbloqueado', () => {
+    const player = createPlayer({ inventario: { ...createPlayer().inventario, verde_A: 10, verde_B: 10 } });
+    const context = createContext({ player });
+    assert.equal(bot.generarAccionesLegales(context).some((a) => a.actionType === 'MEZCLAR_BLEND'), false);
+});
+
+test('generarAccionesLegales incluye MEZCLAR_BLEND con lab, blendDesbloqueado y stock', () => {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const player = createPlayer({
+        dinero: 20000,
+        activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } },
+        mejoras: { variedades: {}, procesos: {}, roasterCosts: {}, infra: {}, eventos: {}, hechas: {}, blendDesbloqueado: true },
+        inventario: { ...createPlayer().inventario, verde_A: 10, verde_B: 10 }
+    });
+    const context = createContext({ player });
+    const blend = bot.generarAccionesLegales(context).filter((a) => a.actionType === 'MEZCLAR_BLEND');
+    assert.equal(blend.length, 1);
+    assert.equal(blend[0].actionData.lotes, 5); // min(floor(10/2), floor(10/1)) = 5
 });
 
 test('generarAccionesLegales incluye CUMPLIR_CONTRATO solo si hay stock suficiente', () => {

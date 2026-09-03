@@ -50,6 +50,7 @@ test.describe('Cafetopia E2E', () => {
         await expect(page.locator('#precio-mercado-A')).not.toHaveText('--');
         await expect(page.locator('#precio-mercado-B')).not.toHaveText('--');
         await expect(page.locator('#precio-mercado-E')).not.toHaveText('--');
+        await expect(page.locator('#precio-mercado-M')).not.toHaveText('--');
 
         await expect(page.locator('#eventos-tarjetas .evento-card')).toHaveCount(5);
         await expect(page.locator('#eventos-tarjetas .evento-card.activo')).toHaveCount(1);

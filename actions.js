@@ -254,16 +254,28 @@ function seleccionarEventoRonda() {
     }
 }
 
-function obtenerBonusProduccion(tipoGrano) {
-    return gameState.modificadoresRonda?.produccionBonus?.[tipoGrano] ?? 0;
+// Bonus/penalizacion de produccion del evento de ronda para un jugador concreto.
+// Si el efecto es negativo (Plagas), se resta la mitigacion de la defensa del Taller
+// (jugador.mejoras.eventos[eventoId]) via rules.getEventoEfectoMitigado.
+function obtenerBonusProduccion(jugador, tipoGrano) {
+    const base = gameState.modificadoresRonda?.produccionBonus?.[tipoGrano] ?? 0;
+    const eventoId = gameState.eventoRonda?.id;
+    return window.rules?.getEventoEfectoMitigado
+        ? window.rules.getEventoEfectoMitigado(jugador, base, eventoId)
+        : base;
 }
 
 function obtenerBonusPrecioMercado() {
     return gameState.modificadoresRonda?.precioMercadoBonus ?? 0;
 }
 
-function obtenerBonusRendimientoIndustrial() {
-    return gameState.modificadoresRonda?.rendimientoIndustrialBonus ?? 0;
+// Penalizacion de rendimiento industrial del evento Huelga, mitigada por la defensa
+// del jugador (jugador.mejoras.eventos.huelga). El evento es siempre negativo.
+function obtenerBonusRendimientoIndustrial(jugador) {
+    const base = gameState.modificadoresRonda?.rendimientoIndustrialBonus ?? 0;
+    return window.rules?.getEventoEfectoMitigado
+        ? window.rules.getEventoEfectoMitigado(jugador, base, 'huelga')
+        : base;
 }
 
 function obtenerBonusPARonda() {
@@ -317,7 +329,7 @@ function obtenerFactorCompetencia(tipoGrano) {
 function recalcularPreciosMercado() {
     const precios = {};
     const bonusEvento = obtenerBonusPrecioMercado();
-    [ROBUSTA, ARABICA, GEISHA].forEach((tipoGrano) => {
+    [ROBUSTA, ARABICA, GEISHA, BLEND].forEach((tipoGrano) => {
         const base = variedades[tipoGrano].precioVentaEmergencia;
         const stockTotal = obtenerStockTotalPorVariedad(tipoGrano);
         const precioBase = window.rules?.computeMarketPrice
@@ -349,31 +361,29 @@ function obtenerPrecioMercado(tipoGrano) {
 
 // Devuelve la produccion final de sacos procesados para una cantidad de sacos verdes
 // (multiplo de proceso.loteEntrada), ya incluyendo el bonus/penalizacion absoluta de
-// eventos (ej. Huelga: -5 sacos). El ratio de conversion viene fijado por la receta
-// (loteEntrada -> loteSalida), no por un "rendimiento" fraccionario aplicado en caliente.
-// tipoProceso ('TOSTADO_ARTESANAL'/'TOSTADO_INDUSTRIAL') identifica el metodo por
-// clave, no por igualdad de referencia: `proceso` puede ser un objeto fusionado con
-// overrides de pais (rules.getProcesosJugador), que ya no es === procesos.TOSTADO_INDUSTRIAL.
-function obtenerProduccionProcesada(proceso, cantidad, tipoProceso) {
+// eventos (ej. Huelga: -5 sacos, mitigada por la defensa del Taller). El ratio de
+// conversion viene fijado por la receta (loteEntrada -> loteSalida), no por un
+// "rendimiento" fraccionario. tipoProceso ('TOSTADO_ARTESANAL'/'TOSTADO_INDUSTRIAL')
+// identifica el metodo por clave, no por referencia (`proceso` puede venir fusionado
+// con overrides de pais/mejoras). `jugador` es necesario para la mitigacion de eventos.
+function obtenerProduccionProcesada(proceso, cantidad, tipoProceso, jugador) {
     if (!proceso) return Math.max(1, cantidad);
     const produccionBase = window.rules?.getProcessingOutput
         ? window.rules.getProcessingOutput(proceso, cantidad)
         : cantidad;
     const esIndustrial = tipoProceso === 'TOSTADO_INDUSTRIAL';
-    const bonusEvento = esIndustrial ? obtenerBonusRendimientoIndustrial() : 0;
+    const bonusEvento = esIndustrial ? obtenerBonusRendimientoIndustrial(jugador) : 0;
     return Math.max(1, produccionBase + bonusEvento);
 }
 
+window.obtenerProduccionProcesada = obtenerProduccionProcesada;
+
 function actualizarPanelMercado() {
-    const precioA = document.getElementById('precio-mercado-A');
-    const precioB = document.getElementById('precio-mercado-B');
-    const precioE = document.getElementById('precio-mercado-E');
-
-    if (precioA) precioA.textContent = obtenerPrecioMercado(ROBUSTA);
-    if (precioB) precioB.textContent = obtenerPrecioMercado(ARABICA);
-    if (precioE) precioE.textContent = obtenerPrecioMercado(GEISHA);
-
-    [ROBUSTA, ARABICA, GEISHA].forEach((tipoGrano) => actualizarTrackMercado(tipoGrano));
+    [ROBUSTA, ARABICA, GEISHA, BLEND].forEach((tipoGrano) => {
+        const el = document.getElementById(`precio-mercado-${tipoGrano}`);
+        if (el) el.textContent = obtenerPrecioMercado(tipoGrano);
+        actualizarTrackMercado(tipoGrano);
+    });
 }
 
 function actualizarTrackMercado(tipoGrano) {
@@ -553,6 +563,15 @@ function actualizarIU() {
     actualizarTrackReputacion(jugador);
     actualizarGridInfraestructura();
 
+    const btnInvestigar = document.getElementById('btn-investigar');
+    if (btnInvestigar) {
+        btnInvestigar.disabled = !laboratorioDisponible(jugador) || jugador.paRestantes < 1;
+    }
+    const btnTaller = document.getElementById('btn-taller');
+    if (btnTaller) {
+        btnTaller.disabled = !tallerDisponible(jugador) || jugador.paRestantes < 1;
+    }
+
     // Actualizar tablas de inventario de AMBOS jugadores
     jugadores.forEach((j, idx) => {
         const jugadorNum = idx + 1;
@@ -577,6 +596,9 @@ function actualizarIU() {
 
         const invVerdeE = document.getElementById(`inv-verde-E-${jugadorNum}`);
         if (invVerdeE) invVerdeE.textContent = j.inventario.verde_E ?? 0;
+
+        const invVerdeM = document.getElementById(`inv-verde-M-${jugadorNum}`);
+        if (invVerdeM) invVerdeM.textContent = j.inventario.verde_M ?? 0;
 
         // Actualizar café procesado
         const invTostadoArtA = document.getElementById(`inv-tostado_artesanal-A-${jugadorNum}`);
@@ -674,6 +696,21 @@ function actualizarIU() {
         }
     }
 
+    const stockM = jugador.inventario["verde_M"];
+    const btnVenderM = document.getElementById("btn-vender-M");
+    if (btnVenderM) {
+        if (stockM > 0 && paRestantes > 0) {
+            btnVenderM.removeAttribute("disabled");
+        } else {
+            btnVenderM.setAttribute("disabled", "disabled");
+        }
+    }
+
+    const btnMezclar = document.getElementById("btn-mezclar");
+    if (btnMezclar) {
+        btnMezclar.disabled = !blendDisponible(jugador) || paRestantes < 1;
+    }
+
     // Actualizar paneles de tostadoras
     const mapaTostadoras = jugador.activos.tostadoras || {};
     ['A', 'B', 'E'].forEach(grano => {
@@ -718,7 +755,9 @@ function actualizarIU() {
                              (jugador.inventario['verde_E'] || 0);
     const capacidadTotal = jugador.almacenamiento.capacidadTotal;
     const silosActuales = jugador.activos.silos || 0;
-    const capacidadSilos = silosActuales * almacenamientoConfig.capacidadPorSilo;
+    const capacidadPorSiloEfectiva = window.rules.getCapacidadPorSilo(jugador, almacenamientoConfig.capacidadPorSilo);
+    const limiteSilosEfectivo = window.rules.getLimiteSilos(jugador, almacenamientoConfig.limiteSilos);
+    const capacidadSilos = silosActuales * capacidadPorSiloEfectiva;
 
     const capacidadActualEl = document.getElementById('capacidad-actual');
     const capacidadTotalEl = document.getElementById('capacidad-total');
@@ -733,8 +772,8 @@ function actualizarIU() {
     // Actualizar botón de comprar silo
     const btnComprarSilo = document.getElementById('btn-comprar-silo');
     if (btnComprarSilo) {
-        if (silosActuales >= almacenamientoConfig.limiteSilos) {
-            btnComprarSilo.textContent = `Máximo de silos alcanzado (${almacenamientoConfig.limiteSilos})`;
+        if (silosActuales >= limiteSilosEfectivo) {
+            btnComprarSilo.textContent = `Máximo de silos alcanzado (${limiteSilosEfectivo})`;
             btnComprarSilo.setAttribute('disabled', 'disabled');
         } else if (paRestantes > 0) {
             btnComprarSilo.textContent = `Construir Silo (${almacenamientoConfig.costeSilo}€, 1 PA)`;
@@ -1099,7 +1138,7 @@ function avanzarCultivos(jugador) {
                     const nombreProceso = tipoProceso === 'tostado_artesanal' ? 'Café Premium' : 'Café Comercial';
                     addLog(`Procesamiento completado: +${parcela.produccionSacos} sacos de ${nombreVariedad} ${nombreProceso}`, 'ganancia');
                 } else {
-                    const bonus = obtenerBonusProduccion(parcela.tipo);
+                    const bonus = obtenerBonusProduccion(jugador, parcela.tipo);
                     const produccionFinal = Math.max(1, parcela.produccionSacos + bonus);
                     jugador.inventario[`verde_${parcela.tipo}`] += produccionFinal;
                     const nombreVariedad = variedades[parcela.tipo].nombre;
@@ -1330,9 +1369,10 @@ async function ejecutarVenta() {
     }
 
     // Bono fijo de la Cafetería Propia (loseta de infraestructura), si esta construida:
-    // +N€/saco de café verde vendido, sumado al precio de mercado real.
+    // +N€/saco de café verde vendido, sumado al precio de mercado real. El delta del
+    // Taller (cafeteria_plus) lo dobla via rules.getInfraTipoConfig.
     const bonoCafeteria = tieneLoseta(jugador, 'CAFETERIA')
-        ? (infraestructuraConfig.tipos.CAFETERIA.bonoVentaVerdePorSaco || 0) * cantidad
+        ? (window.rules.getInfraTipoConfig(jugador, 'CAFETERIA', infraestructuraConfig.tipos.CAFETERIA).bonoVentaVerdePorSaco || 0) * cantidad
         : 0;
     // Bono de pais (ej. Colombia +40€/saco Arabica): el mercado dinamico compartido
     // (gameState.preciosMercado) siempre se calcula con la tabla base para que no
@@ -1492,7 +1532,7 @@ function actualizarCosteTostadoModal() {
     const lotes = capacidadSacos > 0 ? Math.min(lotesMaximos, parseInt(inputCantidad.value, 10) || 0) : 0;
     const cantidadSacos = lotes * loteEntrada;
     const coste = cantidadSacos * proceso.costeProcesado;
-    const produccion = lotes ? obtenerProduccionProcesada(proceso, cantidadSacos, metodo) : 0;
+    const produccion = lotes ? obtenerProduccionProcesada(proceso, cantidadSacos, metodo, jugador) : 0;
     document.getElementById('modal-tostado-coste').textContent = `${coste} €`;
     document.getElementById('modal-tostado-produccion').textContent = lotes
         ? `${cantidadSacos} sacos verdes → ${produccion} sacos (${metodo === 'TOSTADO_ARTESANAL' ? 'premium' : 'comerciales'})`
@@ -1536,9 +1576,10 @@ window.confirmarTostado = confirmarTostado;
 async function confirmarComprarSilo() {
     const jugador = obtenerJugadorActual();
     const silosActuales = jugador.activos.silos || 0;
+    const limiteSilos = window.rules.getLimiteSilos(jugador, almacenamientoConfig.limiteSilos);
 
-    if (silosActuales >= almacenamientoConfig.limiteSilos) {
-        await mostrarAlerta(`Ya tienes el máximo de silos permitidos (${almacenamientoConfig.limiteSilos}).`, 'info');
+    if (silosActuales >= limiteSilos) {
+        await mostrarAlerta(`Ya tienes el máximo de silos permitidos (${limiteSilos}).`, 'info');
         return;
     }
 
@@ -1570,15 +1611,17 @@ async function confirmarComprarSilo() {
 // de capacidad sumen de forma consistente sin duplicar la formula.
 function recalcularCapacidadAlmacenamiento(jugador) {
     const bonoAlmacen = tieneLoseta(jugador, 'ALMACEN_AMPLIADO')
-        ? (infraestructuraConfig.tipos.ALMACEN_AMPLIADO.bonoCapacidadSacos || 0)
+        ? (window.rules.getInfraTipoConfig(jugador, 'ALMACEN_AMPLIADO', infraestructuraConfig.tipos.ALMACEN_AMPLIADO).bonoCapacidadSacos || 0)
         : 0;
+    const capacidadPorSilo = window.rules.getCapacidadPorSilo(jugador, almacenamientoConfig.capacidadPorSilo);
     jugador.almacenamiento.capacidadTotal = almacenamientoConfig.capacidadBase +
-        (jugador.activos.silos * almacenamientoConfig.capacidadPorSilo) +
+        (jugador.activos.silos * capacidadPorSilo) +
         bonoAlmacen;
 }
 
 async function comprarSilo() {
     const jugador = obtenerJugadorActual();
+    const capacidadPorSilo = window.rules.getCapacidadPorSilo(jugador, almacenamientoConfig.capacidadPorSilo);
 
     jugador.dinero -= almacenamientoConfig.costeSilo;
     jugador.activos.silos = (jugador.activos.silos || 0) + 1;
@@ -1586,7 +1629,7 @@ async function comprarSilo() {
 
     addLog(
         `🏗️ Silo construido por ${almacenamientoConfig.costeSilo}€ - ` +
-        `Capacidad: ${jugador.almacenamiento.capacidadTotal} sacos (+${almacenamientoConfig.capacidadPorSilo})`,
+        `Capacidad: ${jugador.almacenamiento.capacidadTotal} sacos (+${capacidadPorSilo})`,
         'ganancia'
     );
 
@@ -1629,8 +1672,35 @@ function abrirSelectorLoseta(casilla) {
     }
 
     casillaSeleccionadaInfraestructura = casilla;
+    renderModalInfraestructura();
     const modal = document.getElementById('modalInfraestructura');
     if (modal) modal.classList.add('mostrar');
+}
+
+// Construye la lista de botones del modal de construccion desde infraestructuraConfig,
+// para que Laboratorio/Taller (y cualquier tipo futuro) aparezcan sin tocar el HTML.
+// Los tipos ya construidos se muestran deshabilitados (1 loseta de cada tipo, salvo
+// que se quiera permitir duplicados en el futuro).
+function renderModalInfraestructura() {
+    const cont = document.getElementById('modal-infraestructura-opciones');
+    if (!cont) return;
+    const jugador = obtenerJugadorActual();
+    const grid = jugador.activos.infraestructura.grid;
+    cont.innerHTML = Object.keys(infraestructuraConfig.tipos).map((tipo) => {
+        const c = infraestructuraConfig.tipos[tipo];
+        const yaConstruida = grid.includes(tipo);
+        const efecto = c.bonoVentaVerdePorSaco != null ? `+${c.bonoVentaVerdePorSaco}€ por saco de café verde vendido`
+            : c.descuentoProcesadoPorSaco != null ? `-${c.descuentoProcesadoPorSaco}€ de coste por saco procesado`
+            : c.bonoCapacidadSacos != null ? `+${c.bonoCapacidadSacos} sacos de capacidad`
+            : c.desbloqueaInvestigacion ? 'Desbloquea la investigación de variedades'
+            : c.desbloqueaMejoras ? 'Desbloquea la mejora de infraestructura'
+            : '';
+        return `
+            <button class="btn-accion" ${yaConstruida ? 'disabled' : `onclick="confirmarConstruirLoseta('${tipo}')"`}>
+                ${c.nombre} (${c.costeConstruccion}€)<br>
+                <small>${yaConstruida ? 'Ya construida' : efecto}</small>
+            </button>`;
+    }).join('');
 }
 
 function cerrarModalInfraestructura() {
@@ -1707,6 +1777,369 @@ window.abrirSelectorLoseta = abrirSelectorLoseta;
 window.cerrarModalInfraestructura = cerrarModalInfraestructura;
 window.confirmarConstruirLoseta = confirmarConstruirLoseta;
 window.construirLoseta = construirLoseta;
+
+// ===================================
+// E4. LABORATORIO E INVESTIGACION DE VARIEDADES
+// ===================================
+// Con la loseta LABORATORIO construida, el jugador puede investigar mejoras de
+// variedad: cada una gasta dinero + 1 PA y suma un delta permanente a
+// jugador.mejoras.variedades (que rules.getVariedadesJugador aplica encima de
+// base+pais). Repetibles salvo las marcadas `unico`. El snapshot de produccion se
+// toma al plantar, asi que una mejora investigada despues no afecta parcelas ya
+// sembradas -- deseado y consistente con como funcionan los paises.
+
+function laboratorioDisponible(jugador) {
+    return tieneLoseta(jugador, 'LABORATORIO');
+}
+
+async function investigarVariedad(mejoraId) {
+    const jugador = obtenerJugadorActual();
+    const cfg = window.investigacionVariedadesConfig;
+    const mejora = cfg?.mejoras?.find((m) => m.id === mejoraId);
+    if (!mejora) return false;
+
+    const coste = mejora.coste ?? cfg.coste;
+
+    // Validaciones defensivas (la ruta normal ya paso por confirmarInvestigarVariedad
+    // / validateAction, pero la accion de red llega aqui directamente).
+    if (!laboratorioDisponible(jugador)) return false;
+    if (jugador.paRestantes < cfg.paRequeridos) return false;
+    if (jugador.dinero < coste) return false;
+    if (mejora.unico && (jugador.mejoras.hechas[mejoraId] || 0) >= 1) return false;
+
+    jugador.dinero -= coste;
+
+    if (mejora.efecto === 'blend') {
+        jugador.mejoras.blendDesbloqueado = true;
+    } else {
+        jugador.mejoras.variedades[mejora.variedad] = jugador.mejoras.variedades[mejora.variedad] || {};
+        jugador.mejoras.variedades[mejora.variedad][mejora.campo] =
+            (jugador.mejoras.variedades[mejora.variedad][mejora.campo] || 0) + mejora.delta;
+    }
+    jugador.mejoras.hechas[mejoraId] = (jugador.mejoras.hechas[mejoraId] || 0) + 1;
+
+    addLog(`🔬 Investigación: ${mejora.nombre} — ${mejora.descripcion} (-${coste}€)`, 'gasto');
+    if (mejora.efecto !== 'blend') {
+        addLog('   (afecta a lo que plantes a partir de ahora, no a parcelas ya sembradas)', 'info');
+    }
+
+    actualizarIU();
+    gastarPAyCambiarTurno(jugador, cfg.paRequeridos);
+    return true;
+}
+
+function abrirModalInvestigacion() {
+    const jugador = obtenerJugadorActual();
+    if (!laboratorioDisponible(jugador)) {
+        mostrarAlerta('Necesitas construir el Laboratorio de Variedades primero.', 'info');
+        return;
+    }
+    if (jugador.paRestantes < 1) {
+        mostrarAlerta('No tienes PA suficientes!', 'advertencia');
+        return;
+    }
+    renderModalInvestigacion();
+    const modal = document.getElementById('modalInvestigacion');
+    if (modal) modal.classList.add('mostrar');
+}
+
+function cerrarModalInvestigacion() {
+    const modal = document.getElementById('modalInvestigacion');
+    if (modal) modal.classList.remove('mostrar');
+}
+
+// Lista de botones del modal, derivada 100% de investigacionVariedadesConfig: coste,
+// descripcion y estado (repetida N veces / no disponible si `unico` y ya hecha).
+function renderModalInvestigacion() {
+    const cont = document.getElementById('modal-investigacion-opciones');
+    if (!cont) return;
+    const jugador = obtenerJugadorActual();
+    const cfg = window.investigacionVariedadesConfig;
+    cont.innerHTML = cfg.mejoras.map((m) => {
+        const coste = m.coste ?? cfg.coste;
+        const hechas = jugador.mejoras.hechas[m.id] || 0;
+        const bloqueada = m.unico && hechas >= 1;
+        const contador = m.unico
+            ? (hechas >= 1 ? ' (ya investigada)' : '')
+            : (hechas > 0 ? ` (×${hechas})` : '');
+        return `
+            <button class="btn-accion" ${bloqueada ? 'disabled' : `onclick="confirmarInvestigarVariedad('${m.id}')"`}>
+                ${m.nombre} (${coste}€)${contador}<br>
+                <small>${m.descripcion}</small>
+            </button>`;
+    }).join('');
+}
+
+async function confirmarInvestigarVariedad(mejoraId) {
+    const jugador = obtenerJugadorActual();
+    const cfg = window.investigacionVariedadesConfig;
+    const mejora = cfg.mejoras.find((m) => m.id === mejoraId);
+    const coste = mejora?.coste ?? cfg.coste;
+    if (jugador.dinero < coste) {
+        await mostrarAlerta(`No tienes suficiente dinero. Necesitas ${coste}€.`, 'advertencia');
+        return;
+    }
+    await investigarVariedad(mejoraId);
+    cerrarModalInvestigacion();
+}
+
+window.laboratorioDisponible = laboratorioDisponible;
+window.investigarVariedad = investigarVariedad;
+window.abrirModalInvestigacion = abrirModalInvestigacion;
+window.cerrarModalInvestigacion = cerrarModalInvestigacion;
+window.confirmarInvestigarVariedad = confirmarInvestigarVariedad;
+
+// ===================================
+// E5. TALLER Y MEJORAS DE INFRAESTRUCTURA
+// ===================================
+// Con la loseta TALLER construida, el jugador puede comprar mejoras de
+// infraestructura (silos, tostadoras, doblar losetas, defensa contra eventos). Cada
+// mejora suma su `efecto` (arbol de deltas) en jugador.mejoras; los helpers de
+// rules.js (getCapacidadPorSilo / getLimiteSilos / getInfraTipoConfig /
+// getProcesosJugador / getCosteTostadorasJugador / getEventoEfectoMitigado) los leen.
+
+function tallerDisponible(jugador) {
+    return tieneLoseta(jugador, 'TALLER');
+}
+
+// Suma recursivamente el arbol de deltas `efecto` en `destino` (jugador.mejoras).
+// efecto puede anidar 2 niveles: { infra: { CAFETERIA: { campo: n } } } o
+// { eventos: { plagas: 1 } } o { roasterCosts: { A: -300 } }.
+function aplicarEfectoMejora(destino, efecto) {
+    Object.keys(efecto).forEach((dominio) => {
+        destino[dominio] = destino[dominio] || {};
+        const valor = efecto[dominio];
+        Object.keys(valor).forEach((clave) => {
+            if (typeof valor[clave] === 'object' && valor[clave] !== null) {
+                destino[dominio][clave] = destino[dominio][clave] || {};
+                Object.keys(valor[clave]).forEach((campo) => {
+                    destino[dominio][clave][campo] = (destino[dominio][clave][campo] || 0) + valor[clave][campo];
+                });
+            } else {
+                destino[dominio][clave] = (destino[dominio][clave] || 0) + valor[clave];
+            }
+        });
+    });
+}
+
+async function mejorarInfraestructura(mejoraId) {
+    const jugador = obtenerJugadorActual();
+    const cfg = window.mejorasInfraestructuraConfig;
+    const mejora = cfg?.mejoras?.find((m) => m.id === mejoraId);
+    if (!mejora) return false;
+
+    if (!tallerDisponible(jugador)) return false;
+    if (jugador.paRestantes < cfg.paRequeridos) return false;
+    if (jugador.dinero < mejora.coste) return false;
+    const hechas = jugador.mejoras.hechas[mejoraId] || 0;
+    if (mejora.unico && hechas >= 1) return false;
+    if (mejora.maxVeces && hechas >= mejora.maxVeces) return false;
+    if (mejora.requiereLoseta && !tieneLoseta(jugador, mejora.requiereLoseta)) return false;
+
+    jugador.dinero -= mejora.coste;
+    aplicarEfectoMejora(jugador.mejoras, mejora.efecto);
+    jugador.mejoras.hechas[mejoraId] = hechas + 1;
+
+    // Los efectos que cambian la capacidad de almacen se aplican al instante.
+    if (mejora.efecto.infra && (mejora.efecto.infra.capacidadPorSilo || mejora.efecto.infra.ALMACEN_AMPLIADO)) {
+        recalcularCapacidadAlmacenamiento(jugador);
+    }
+
+    addLog(`🔧 Taller: ${mejora.nombre} — ${mejora.descripcion} (-${mejora.coste}€)`, 'gasto');
+    actualizarIU();
+    gastarPAyCambiarTurno(jugador, cfg.paRequeridos);
+    return true;
+}
+
+function abrirModalTaller() {
+    const jugador = obtenerJugadorActual();
+    if (!tallerDisponible(jugador)) {
+        mostrarAlerta('Necesitas construir el Taller de Ingeniería primero.', 'info');
+        return;
+    }
+    if (jugador.paRestantes < 1) {
+        mostrarAlerta('No tienes PA suficientes!', 'advertencia');
+        return;
+    }
+    renderModalTaller();
+    const modal = document.getElementById('modalTaller');
+    if (modal) modal.classList.add('mostrar');
+}
+
+function cerrarModalTaller() {
+    const modal = document.getElementById('modalTaller');
+    if (modal) modal.classList.remove('mostrar');
+}
+
+const NOMBRES_FAMILIA_TALLER = {
+    silos: 'Silos', tostadoras: 'Tostadoras', losetas: 'Edificios', eventos: 'Defensa contra eventos'
+};
+
+// Lista agrupada por familia, derivada 100% de mejorasInfraestructuraConfig.
+function renderModalTaller() {
+    const cont = document.getElementById('modal-taller-opciones');
+    if (!cont) return;
+    const jugador = obtenerJugadorActual();
+    const cfg = window.mejorasInfraestructuraConfig;
+    const porFamilia = {};
+    cfg.mejoras.forEach((m) => { (porFamilia[m.familia] = porFamilia[m.familia] || []).push(m); });
+
+    cont.innerHTML = Object.keys(porFamilia).map((familia) => {
+        const botones = porFamilia[familia].map((m) => {
+            const hechas = jugador.mejoras.hechas[m.id] || 0;
+            const faltaLoseta = m.requiereLoseta && !tieneLoseta(jugador, m.requiereLoseta);
+            const topeUnico = m.unico && hechas >= 1;
+            const topeMax = m.maxVeces && hechas >= m.maxVeces;
+            const bloqueada = faltaLoseta || topeUnico || topeMax;
+            const nota = faltaLoseta ? ` (requiere ${infraestructuraConfig.tipos[m.requiereLoseta].nombre})`
+                : topeUnico ? ' (ya comprada)'
+                : topeMax ? ` (máximo ${m.maxVeces})`
+                : hechas > 0 ? ` (×${hechas})` : '';
+            return `
+                <button class="btn-accion" ${bloqueada ? 'disabled' : `onclick="confirmarMejorarInfraestructura('${m.id}')"`}>
+                    ${m.nombre} (${m.coste}€)${nota}<br>
+                    <small>${m.descripcion}</small>
+                </button>`;
+        }).join('');
+        return `<div class="taller-familia"><h4>${NOMBRES_FAMILIA_TALLER[familia] || familia}</h4>${botones}</div>`;
+    }).join('');
+}
+
+async function confirmarMejorarInfraestructura(mejoraId) {
+    const jugador = obtenerJugadorActual();
+    const cfg = window.mejorasInfraestructuraConfig;
+    const mejora = cfg.mejoras.find((m) => m.id === mejoraId);
+    if (!mejora) return;
+    if (jugador.dinero < mejora.coste) {
+        await mostrarAlerta(`No tienes suficiente dinero. Necesitas ${mejora.coste}€.`, 'advertencia');
+        return;
+    }
+    await mejorarInfraestructura(mejoraId);
+    cerrarModalTaller();
+}
+
+window.tallerDisponible = tallerDisponible;
+window.mejorarInfraestructura = mejorarInfraestructura;
+window.abrirModalTaller = abrirModalTaller;
+window.cerrarModalTaller = cerrarModalTaller;
+window.confirmarMejorarInfraestructura = confirmarMejorarInfraestructura;
+
+// ===================================
+// E6. CAFE MEZCLA "BLEND"
+// ===================================
+// Con el LABORATORIO construido y el blend desbloqueado (investigar 'desarrollar_blend'),
+// el jugador puede mezclar granos verdes de varias variedades en sacos "verde_M". Es
+// una accion PROPIA (no pasa por procesarCafe): la receta BLEND_CASA consume varios
+// granos y produce uno distinto, algo que procesarCafe no soporta. Mezclar no pierde
+// masa (3 -> 3). El Blend tiene su propio precio de mercado (variedades.M) y track.
+
+function blendDisponible(jugador) {
+    return tieneLoseta(jugador, 'LABORATORIO') && !!jugador.mejoras.blendDesbloqueado;
+}
+
+function lotesMaximosBlend(jugador) {
+    const receta = window.procesos.BLEND_CASA;
+    return Math.min(...Object.keys(receta.granosEntrada).map((g) =>
+        Math.floor((jugador.inventario[`verde_${g}`] || 0) / receta.granosEntrada[g])));
+}
+
+async function mezclarBlend(lotes) {
+    const jugador = obtenerJugadorActual();
+    const receta = window.procesos.BLEND_CASA;
+    lotes = parseInt(lotes, 10);
+    if (!Number.isInteger(lotes) || lotes <= 0) return false;
+
+    if (!blendDisponible(jugador)) return false;
+    if (jugador.paRestantes < receta.paRequeridos) return false;
+
+    const stockOk = Object.keys(receta.granosEntrada).every((g) =>
+        (jugador.inventario[`verde_${g}`] || 0) >= receta.granosEntrada[g] * lotes);
+    if (!stockOk) return false;
+
+    const cantidadTotal = receta.loteEntradaTotal * lotes;
+    const coste = cantidadTotal * receta.costeProcesado;
+    if (jugador.dinero < coste) return false;
+
+    Object.keys(receta.granosEntrada).forEach((g) => {
+        jugador.inventario[`verde_${g}`] -= receta.granosEntrada[g] * lotes;
+    });
+    jugador.dinero -= coste;
+    jugador.inventario.verde_M = (jugador.inventario.verde_M || 0) + receta.loteSalida * lotes;
+
+    const desglose = Object.keys(receta.granosEntrada)
+        .map((g) => `${receta.granosEntrada[g] * lotes} ${variedades[g].nombre}`).join(' + ');
+    addLog(`🫘 Blend de la Casa: ${desglose} → ${receta.loteSalida * lotes} sacos de Blend (-${coste}€)`, 'gasto');
+
+    actualizarIU();
+    gastarPAyCambiarTurno(jugador, receta.paRequeridos);
+    return true;
+}
+
+function abrirModalBlend() {
+    const jugador = obtenerJugadorActual();
+    if (!blendDisponible(jugador)) {
+        mostrarAlerta('Necesitas el Laboratorio y haber investigado "Desarrollar el Blend de la Casa".', 'info');
+        return;
+    }
+    if (jugador.paRestantes < 1) {
+        mostrarAlerta('No tienes PA suficientes!', 'advertencia');
+        return;
+    }
+    const receta = window.procesos.BLEND_CASA;
+    const maxLotes = lotesMaximosBlend(jugador);
+    if (maxLotes < 1) {
+        mostrarAlerta(`No tienes suficiente grano verde. Cada lote necesita ${Object.keys(receta.granosEntrada).map((g) => `${receta.granosEntrada[g]} ${variedades[g].nombre}`).join(' + ')}.`, 'info');
+        return;
+    }
+    document.getElementById('modal-blend-receta').textContent =
+        Object.keys(receta.granosEntrada).map((g) => `${receta.granosEntrada[g]} ${variedades[g].nombre}`).join(' + ') +
+        ` → ${receta.loteSalida} Blend`;
+    const input = document.getElementById('modal-blend-lotes');
+    input.value = 1;
+    input.min = 1;
+    input.max = maxLotes;
+    actualizarCosteBlendModal();
+    const modal = document.getElementById('modalBlend');
+    if (modal) modal.classList.add('mostrar');
+}
+
+function cerrarModalBlend() {
+    const modal = document.getElementById('modalBlend');
+    if (modal) modal.classList.remove('mostrar');
+}
+
+function actualizarCosteBlendModal() {
+    const jugador = obtenerJugadorActual();
+    const receta = window.procesos.BLEND_CASA;
+    const maxLotes = lotesMaximosBlend(jugador);
+    const input = document.getElementById('modal-blend-lotes');
+    let lotes = parseInt(input.value, 10) || 1;
+    lotes = Math.max(1, Math.min(lotes, maxLotes));
+    input.value = lotes;
+    const coste = receta.loteEntradaTotal * lotes * receta.costeProcesado;
+    document.getElementById('modal-blend-coste').textContent = `${coste} €`;
+    document.getElementById('modal-blend-produccion').textContent = `${receta.loteSalida * lotes} sacos de Blend`;
+}
+
+async function confirmarMezclarBlend() {
+    const lotes = parseInt(document.getElementById('modal-blend-lotes').value, 10);
+    const jugador = obtenerJugadorActual();
+    const receta = window.procesos.BLEND_CASA;
+    const coste = receta.loteEntradaTotal * (lotes || 0) * receta.costeProcesado;
+    if (jugador.dinero < coste) {
+        await mostrarAlerta(`No tienes suficiente dinero. Necesitas ${coste}€.`, 'advertencia');
+        return;
+    }
+    await mezclarBlend(lotes);
+    cerrarModalBlend();
+}
+
+window.blendDisponible = blendDisponible;
+window.mezclarBlend = mezclarBlend;
+window.abrirModalBlend = abrirModalBlend;
+window.cerrarModalBlend = cerrarModalBlend;
+window.actualizarCosteBlendModal = actualizarCosteBlendModal;
+window.confirmarMezclarBlend = confirmarMezclarBlend;
 
 // ===================================
 // F. ANIMACIÓN DE DINERO

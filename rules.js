@@ -7,13 +7,23 @@
         E: 2500
     };
 
+    // Tramos [bajo, medio, alto] de stock total por variedad para el factor de oferta.
+    // Fuente unica: antes estaban duplicados literalmente en 4 funciones. Una variedad
+    // no listada usa `default`. BLEND (M) usa los mismos tramos que Arabica.
+    const OFFER_TRAMOS_POR_VARIEDAD = {
+        A: [4, 8, 14],
+        B: [3, 6, 10],
+        E: [2, 4, 6],
+        M: [3, 6, 10],
+        default: [4, 8, 12]
+    };
+
+    function getTramosOferta(variety) {
+        return OFFER_TRAMOS_POR_VARIEDAD[variety] || OFFER_TRAMOS_POR_VARIEDAD.default;
+    }
+
     function getOfferFactor(variety, stockTotal) {
-        const tramos = {
-            A: [4, 8, 14],
-            B: [3, 6, 10],
-            E: [2, 4, 6]
-        };
-        const [bajo, medio, alto] = tramos[variety] || [4, 8, 12];
+        const [bajo, medio, alto] = getTramosOferta(variety);
 
         if (stockTotal <= bajo) return 1.15;
         if (stockTotal <= medio) return 1.0;
@@ -40,11 +50,10 @@
     const COMPETITION_TRAMOS = [0, 1, 2];
 
     function getOfferFactorByTramo(variety, tramo) {
-        const limites = { A: [4, 8, 14], B: [3, 6, 10], E: [2, 4, 6] };
-        const [bajo] = limites[variety] || [4, 8, 12];
+        const [bajo, medio, alto] = getTramosOferta(variety);
         // getOfferFactor solo depende del tramo en el que cae stockTotal, no del valor
         // exacto; stockTotal=bajo siempre reproduce el tramo "bajo" y así sucesivamente.
-        const stockPorTramo = { bajo: 0, medio: bajo + 1, alto: (limites[variety] || [4, 8, 12])[1] + 1, sobreoferta: (limites[variety] || [4, 8, 12])[2] + 1 };
+        const stockPorTramo = { bajo: 0, medio: bajo + 1, alto: medio + 1, sobreoferta: alto + 1 };
         return getOfferFactor(variety, stockPorTramo[tramo]);
     }
 
@@ -69,8 +78,7 @@
     }
 
     function getOfferTramo(variety, stockTotal) {
-        const limites = { A: [4, 8, 14], B: [3, 6, 10], E: [2, 4, 6] };
-        const [bajo, medio, alto] = limites[variety] || [4, 8, 12];
+        const [bajo, medio, alto] = getTramosOferta(variety);
         if (stockTotal <= bajo) return 'bajo';
         if (stockTotal <= medio) return 'medio';
         if (stockTotal <= alto) return 'alto';
@@ -127,7 +135,8 @@
     const MARKET_TRACK_CASILLAS = {
         A: [30, 45, 55, 65, 75, 90, 105, 125],
         B: [95, 135, 165, 195, 225, 260, 310, 410],
-        E: [190, 270, 330, 390, 450, 520, 620, 815]
+        E: [190, 270, 330, 390, 450, 520, 620, 815],
+        M: [130, 180, 220, 260, 300, 350, 420, 560]   // Blend, basePrice 260 (entre B y E)
     };
 
     function getMarketTrack(variety) {
@@ -284,6 +293,43 @@
         return Math.round(lotes * loteSalida);
     }
 
+    // Capacidad extra por silo: base (almacenamientoConfig.capacidadPorSilo) + delta de
+    // las mejoras del Taller del jugador (jugador.mejoras.infra.capacidadPorSilo).
+    function getCapacidadPorSilo(player, base) {
+        const b = Number.isFinite(base) ? base : 15;
+        return b + (getMejorasJugador(player).infra?.capacidadPorSilo || 0);
+    }
+
+    // Limite de silos efectivo: base + delta de mejoras (con tope si el Taller define maxVeces).
+    function getLimiteSilos(player, base) {
+        const b = Number.isFinite(base) ? base : 5;
+        return b + (getMejorasJugador(player).infra?.limiteSilos || 0);
+    }
+
+    // Config de un tipo de loseta con los deltas del Taller aplicados a su campo de
+    // efecto: p.ej. CAFETERIA.bonoVentaVerdePorSaco 15 + delta 15 = 30. No muta la base.
+    function getInfraTipoConfig(player, tipo, baseTipoConfig) {
+        const base = baseTipoConfig || {};
+        const delta = getMejorasJugador(player).infra?.[tipo] || {};
+        const resultado = { ...base };
+        Object.keys(delta).forEach((campo) => {
+            const v = Number.isFinite(resultado[campo]) ? resultado[campo] : 0;
+            resultado[campo] = v + delta[campo];
+        });
+        return resultado;
+    }
+
+    // Aplica la mitigacion de eventos del jugador a un efecto de evento negativo:
+    // efectoBase es el delta de la carta (p.ej. -2 sacos de Plagas), mitigacion es
+    // cuanto lo reduce la defensa del Taller (p.ej. plagas: 1). Solo mitiga efectos
+    // negativos, nunca los vuelve positivos.
+    function getEventoEfectoMitigado(player, efectoBase, eventoId) {
+        const base = Number.isFinite(efectoBase) ? efectoBase : 0;
+        if (base >= 0) return base;
+        const mitig = (eventoId && getMejorasJugador(player).eventos?.[eventoId]) || 0;
+        return Math.min(0, base + mitig);
+    }
+
     // Indices de las casillas vecinas ortogonales (arriba/abajo/izquierda/derecha,
     // nunca diagonal) de `casilla` en una cuadricula cuadrada de tamanoGrid x
     // tamanoGrid, indexada por filas (0 = esquina superior izquierda). Se usa tanto
@@ -383,7 +429,10 @@
         switch (actionType) {
             case 'PLANTAR': {
                 const variedad = varieties[actionData?.tipo];
-                return !!variedad && getMoney(player) >= (variedad.costePlantacion || 0);
+                // costePlantacion null => variedad no cultivable (BLEND): solo se
+                // obtiene con la receta de mezcla, nunca plantando.
+                return !!variedad && variedad.costePlantacion != null &&
+                    getMoney(player) >= variedad.costePlantacion;
             }
 
             case 'VENDER': {
@@ -432,7 +481,7 @@
 
             case 'COMPRAR_SILO': {
                 const silosActuales = player.activos?.silos || 0;
-                const limiteSilos = context?.almacenamientoConfig?.limiteSilos ?? 5;
+                const limiteSilos = getLimiteSilos(player, context?.almacenamientoConfig?.limiteSilos ?? 5);
                 const costeSilo = context?.almacenamientoConfig?.costeSilo ?? 2500;
                 return silosActuales < limiteSilos && getMoney(player) >= costeSilo;
             }
@@ -452,6 +501,46 @@
                     casilla < grid.length &&
                     !grid[casilla] &&
                     getMoney(player) >= tipoConfig.costeConstruccion;
+            }
+
+            case 'INVESTIGAR_VARIEDAD': {
+                const cfg = context?.investigacionVariedadesConfig || {};
+                const mejora = (cfg.mejoras || []).find((m) => m.id === actionData?.mejoraId);
+                if (!mejora) return false;
+                const grid = player.activos?.infraestructura?.grid || [];
+                if (!grid.includes('LABORATORIO')) return false;
+                const yaHecha = player.mejoras?.hechas?.[mejora.id] || 0;
+                if (mejora.unico && yaHecha >= 1) return false;
+                // coste por mejora si lo define, si no el coste comun de la config
+                return getMoney(player) >= (mejora.coste ?? cfg.coste ?? 0);
+            }
+
+            case 'MEJORAR_INFRAESTRUCTURA': {
+                const cfg = context?.mejorasInfraestructuraConfig || {};
+                const mejora = (cfg.mejoras || []).find((m) => m.id === actionData?.mejoraId);
+                if (!mejora) return false;
+                const grid = player.activos?.infraestructura?.grid || [];
+                if (!grid.includes('TALLER')) return false;
+                if (mejora.requiereLoseta && !grid.includes(mejora.requiereLoseta)) return false;
+                const hechas = player.mejoras?.hechas?.[mejora.id] || 0;
+                if (mejora.unico && hechas >= 1) return false;
+                if (mejora.maxVeces && hechas >= mejora.maxVeces) return false;
+                return getMoney(player) >= (mejora.coste || 0);
+            }
+
+            case 'MEZCLAR_BLEND': {
+                const receta = (processes || {}).BLEND_CASA;
+                if (!receta) return false;
+                const grid = player.activos?.infraestructura?.grid || [];
+                if (!grid.includes('LABORATORIO')) return false;
+                if (!player.mejoras?.blendDesbloqueado) return false;
+                const lotes = actionData?.lotes ?? 0;
+                if (!Number.isInteger(lotes) || lotes <= 0) return false;
+                const entrada = receta.granosEntrada || {};
+                const tieneStock = Object.keys(entrada).every((g) =>
+                    (player.inventario?.[getInventoryKey('verde', g)] || 0) >= entrada[g] * lotes);
+                const coste = (receta.loteEntradaTotal || 0) * lotes * (receta.costeProcesado || 0);
+                return tieneStock && getMoney(player) >= coste;
             }
 
             case 'PASAR_TURNO':
@@ -489,6 +578,10 @@
         getVariedadesJugador,
         getProcesosJugador,
         getCosteTostadorasJugador,
+        getCapacidadPorSilo,
+        getLimiteSilos,
+        getInfraTipoConfig,
+        getEventoEfectoMitigado,
         hasRoaster,
         validateAction
     };

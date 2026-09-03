@@ -359,6 +359,18 @@ async function executeActionLocally(actionType, actionData) {
                 await funciones.construirLoseta?.(actionData.tipo, actionData.casilla);
                 return true;
 
+            case 'INVESTIGAR_VARIEDAD':
+                await funciones.investigarVariedad?.(actionData.mejoraId);
+                return true;
+
+            case 'MEJORAR_INFRAESTRUCTURA':
+                await funciones.mejorarInfraestructura?.(actionData.mejoraId);
+                return true;
+
+            case 'MEZCLAR_BLEND':
+                await funciones.mezclarBlend?.(actionData.lotes);
+                return true;
+
             case 'PASAR_TURNO':
                 await funciones.pasarTurno?.();
                 return true;

@@ -6,11 +6,13 @@
 const ROBUSTA = 'A';
 const ARABICA = 'B';
 const GEISHA = 'E';
+const BLEND = 'M';   // 'M' de Mezcla. NO se planta: solo se obtiene con la receta BLEND_CASA (desbloqueada en el Laboratorio)
 
 // Exportar globalmente para uso en otros archivos
 window.ROBUSTA = ROBUSTA;
 window.ARABICA = ARABICA;
 window.GEISHA = GEISHA;
+window.BLEND = BLEND;
 
 // ===================================
 // 1. ESTADO GLOBAL DEL JUEGO
@@ -54,6 +56,7 @@ let jugadores = [
             verde_A: 0, // Grano Verde Nivel A (Robusta)
             verde_B: 0, // Grano Verde Nivel B (Arábica)
             verde_E: 0, // Grano Verde Nivel E (Geisha)
+            verde_M: 0, // Blend de la Casa (mezcla, no se tuesta en esta version)
             tostado_artesanal_A: 0,
             tostado_artesanal_B: 0,
             tostado_artesanal_E: 0,
@@ -103,6 +106,7 @@ let jugadores = [
             verde_A: 0,
             verde_B: 0,
             verde_E: 0,
+            verde_M: 0,
             tostado_artesanal_A: 0,
             tostado_artesanal_B: 0,
             tostado_artesanal_E: 0,
@@ -170,6 +174,14 @@ const variedades = {
         produccionSacos: 1,
         precioVentaEmergencia: 400,  // Antes 600 - Pérdida significativa
         costeAlmacenamiento: 50  // Coste por saco por ronda
+    },
+    [BLEND]: {  // 'M' - Blend de la Casa (NO cultivable)
+        nombre: "Blend de la Casa",
+        costePlantacion: null,       // no se planta: validateAction PLANTAR lo rechaza por costePlantacion null
+        tiempoCrecimiento: null,
+        produccionSacos: 0,
+        precioVentaEmergencia: 260,  // Entre Arabica (200) y Geisha (400); su propio mercado, menos saturado
+        costeAlmacenamiento: 35      // Entre Arabica (30) y Geisha (50); cuenta para el exceso de almacen
     }
 };
 
@@ -309,11 +321,108 @@ const infraestructuraConfig = {
             nombre: "Almacén Ampliado",
             costeConstruccion: 4000,
             bonoCapacidadSacos: 50      // Ya era entero en el README, sin cambios
+        },
+        // Laboratorio y Taller no tienen efecto pasivo: su "efecto" es habilitar una
+        // accion (INVESTIGAR_VARIEDAD / MEJORAR_INFRAESTRUCTURA). El gate es
+        // tieneLoseta(jugador, 'LABORATORIO' | 'TALLER'). Se colocan en el grid como
+        // cualquier otra loseta (ocupan casilla, cuentan para el limite, dan bono de
+        // adyacencia).
+        LABORATORIO: {
+            nombre: "Laboratorio de Variedades",
+            costeConstruccion: 5000,
+            desbloqueaInvestigacion: true
+        },
+        TALLER: {
+            nombre: "Taller de Ingeniería",
+            costeConstruccion: 5000,
+            desbloqueaMejoras: true
         }
     }
 };
 
 window.infraestructuraConfig = infraestructuraConfig;
+
+// ===================================
+// INVESTIGACION DE VARIEDADES (Laboratorio)
+// ===================================
+// Cada mejora es una "carta de investigacion": coste fijo en €, 1 PA, repetible
+// (salvo las marcadas `unico`). Aplica un DELTA entero permanente sobre una variedad
+// del jugador, que se acumula en jugador.mejoras.variedades y lo SUMA
+// rules.getVariedadesJugador encima de base+pais (nunca reemplaza). Numeros
+// calibrados contra: dinero inicial 5000€, plantar Robusta 500€/Arabica
+// 1000€/Geisha 3000€, contratos 150-11500€, silo 2500€, losetas 4000-8000€.
+// Coste 1200€/mejora ≈ pago de un contrato pequeno-mediano: tras construir el
+// Laboratorio (5000€) el jugador necesita ingresos de contratos antes de investigar.
+const investigacionVariedadesConfig = {
+    coste: 1200,
+    paRequeridos: 1,
+    mejoras: [
+        { id: 'robusta_saco',   variedad: 'A', campo: 'produccionSacos',       delta: 1,    nombre: "Robusta resistente",     descripcion: "+1 saco por parcela de Robusta" },
+        { id: 'arabica_saco',   variedad: 'B', campo: 'produccionSacos',       delta: 1,    nombre: "Arábica productiva",     descripcion: "+1 saco por parcela de Arábica" },
+        { id: 'geisha_barata',  variedad: 'E', campo: 'costePlantacion',       delta: -400, nombre: "Vivero de Geisha",       descripcion: "-400€ al plantar Geisha" },
+        { id: 'arabica_rapida', variedad: 'B', campo: 'tiempoCrecimiento',     delta: -1,   nombre: "Arábica de ciclo corto", descripcion: "Arábica crece 1 ronda menos", unico: true },
+        { id: 'robusta_precio', variedad: 'A', campo: 'precioVentaEmergencia', delta: 10,   nombre: "Marca de Robusta",       descripcion: "+10€/saco al vender Robusta en emergencia" },
+        // No aplica un delta de variedad: pone jugador.mejoras.blendDesbloqueado = true.
+        { id: 'desarrollar_blend', efecto: 'blend', coste: 2000, unico: true, nombre: "Desarrollar el Blend de la Casa", descripcion: "Desbloquea la receta de mezcla (2 Robusta + 1 Arábica → 3 Blend)" }
+    ]
+};
+
+window.investigacionVariedadesConfig = investigacionVariedadesConfig;
+
+// ===================================
+// MEJORAS DE INFRAESTRUCTURA (Taller)
+// ===================================
+// Con la loseta TALLER construida, el jugador puede comprar mejoras de infraestructura.
+// Cada una es una "carta" con coste fijo + 1 PA. `efecto` es un arbol de deltas que se
+// SUMA en jugador.mejoras (rules.getInfraTipoConfig / getCapacidadPorSilo /
+// getProcesosJugador / getCosteTostadorasJugador los leen). Cuatro familias:
+//   - silos: capacidad por silo / limite de silos por encima del tope base
+//   - tostadoras: abaratar compra o mejorar el ratio de una receta
+//   - losetas: doblar el efecto de una loseta ya construida (requiereLoseta)
+//   - eventos: mitigar el efecto negativo de una carta de evento (Plagas -2->-1, etc.)
+// `unico` = 1 sola vez; `maxVeces` = tope de compras; sin flag = repetible libre.
+// Calibracion: 1000-2500€/mejora sobre el Taller (5000€); realista 3-5 mejoras/partida.
+const mejorasInfraestructuraConfig = {
+    paRequeridos: 1,
+    mejoras: [
+        // --- silos ---
+        { id: 'silo_capacidad', familia: 'silos', coste: 1500, repetible: true,
+          efecto: { infra: { capacidadPorSilo: 3 } },
+          nombre: "Silos de alta densidad", descripcion: "+3 sacos por silo (sobre los 15 base)" },
+        { id: 'silo_limite', familia: 'silos', coste: 2500, maxVeces: 3,
+          efecto: { infra: { limiteSilos: 1 } },
+          nombre: "Concesión de terreno", descripcion: "+1 al máximo de silos (base 5, tope 8)" },
+        // --- tostadoras ---
+        { id: 'tostadora_barata', familia: 'tostadoras', coste: 1000, unico: true,
+          efecto: { roasterCosts: { A: -300, B: -300, E: -300 } },
+          nombre: "Compra al por mayor", descripcion: "-300€ en cada tostadora aún no comprada" },
+        { id: 'receta_industrial', familia: 'tostadoras', coste: 2000, unico: true,
+          efecto: { procesos: { TOSTADO_INDUSTRIAL: { loteSalida: 1 } } },
+          nombre: "Calibrado de tueste industrial", descripcion: "Tostado industrial: 9 → 10 sacos por lote" },
+        { id: 'receta_artesanal', familia: 'tostadoras', coste: 2000, unico: true,
+          efecto: { procesos: { TOSTADO_ARTESANAL: { costeProcesado: -10 } } },
+          nombre: "Optimización artesanal", descripcion: "Tostado artesanal: -10€/saco procesado" },
+        // --- losetas ---
+        { id: 'cafeteria_plus', familia: 'losetas', coste: 1800, unico: true, requiereLoseta: 'CAFETERIA',
+          efecto: { infra: { CAFETERIA: { bonoVentaVerdePorSaco: 15 } } },
+          nombre: "Ampliación de cafetería", descripcion: "Cafetería Propia: +15€/saco (total 30€)" },
+        { id: 'centro_plus', familia: 'losetas', coste: 1800, unico: true, requiereLoseta: 'CENTRO_PROCESAMIENTO',
+          efecto: { infra: { CENTRO_PROCESAMIENTO: { descuentoProcesadoPorSaco: 10 } } },
+          nombre: "Línea de procesado extra", descripcion: "Centro de Procesamiento: -10€/saco (total 20€)" },
+        { id: 'almacen_plus', familia: 'losetas', coste: 1800, unico: true, requiereLoseta: 'ALMACEN_AMPLIADO',
+          efecto: { infra: { ALMACEN_AMPLIADO: { bonoCapacidadSacos: 50 } } },
+          nombre: "Segunda nave", descripcion: "Almacén Ampliado: +50 sacos (total 100)" },
+        // --- defensa contra eventos ---
+        { id: 'def_plagas', familia: 'eventos', coste: 1500, unico: true,
+          efecto: { eventos: { plagas: 1 } },
+          nombre: "Control fitosanitario", descripcion: "Plagas: pierdes 1 saco de Robusta en vez de 2" },
+        { id: 'def_huelga', familia: 'eventos', coste: 2000, unico: true,
+          efecto: { eventos: { huelga: 2 } },
+          nombre: "Convenio laboral", descripcion: "Huelga: el tostado industrial pierde 3 sacos en vez de 5" }
+    ]
+};
+
+window.mejorasInfraestructuraConfig = mejorasInfraestructuraConfig;
 
 // Definición de los procesos de transformación como "recetas de carta": cada una
 // convierte un lote fijo de sacos verdes en un lote fijo de sacos tostados (nunca una
@@ -343,6 +452,24 @@ const procesos = {
         loteEntrada: 10,       // Sacos verdes consumidos por lote
         loteSalida: 9,         // Sacos tostados producidos por lote (ratio 0.9, pierde 10%)
         lotesMaximos: 2,       // Hasta 2 lotes por accion (20 sacos verdes max)
+        paRequeridos: 1
+    },
+    // Receta de MEZCLA (no de tueste): combina granos verdes de varias variedades en
+    // sacos "verde_M". A diferencia del tueste, mezclar NO pierde masa (3 -> 3). No
+    // requiere tostadora; requiere haber desbloqueado el blend en el Laboratorio
+    // (jugador.mejoras.blendDesbloqueado). Es una accion propia (MEZCLAR_BLEND /
+    // mezclarBlend), NO pasa por procesarCafe -- por eso `granosEntrada` con varios
+    // granos y `salidaKey` distinto de la entrada no rompen ningun supuesto.
+    BLEND_CASA: {
+        nombre: "Blend de la Casa",
+        esBlend: true,
+        requiereLaboratorio: true,
+        granosEntrada: { A: 2, B: 1 },   // por lote: 2 verde_A + 1 verde_B
+        loteEntradaTotal: 3,             // suma de granosEntrada, para helpers/UI
+        loteSalida: 3,                   // 3 sacos verde_M por lote (sin perdida)
+        salidaKey: 'verde_M',
+        costeProcesado: 20,              // EUR por saco de entrada (60 EUR/lote)
+        lotesMaximos: null,
         paRequeridos: 1
     }
 };

@@ -96,6 +96,7 @@
                             <button class="btn-accion" id="btn-vender-A" onclick="abrirModalVenta('A')" disabled>Vender Robusta</button>
                             <button class="btn-accion" id="btn-vender-B" onclick="abrirModalVenta('B')" disabled>Vender Ar&aacute;bica</button>
                             <button class="btn-accion" id="btn-vender-E" onclick="abrirModalVenta('E')" disabled>Vender Geisha</button>
+                            <button class="btn-accion" id="btn-vender-M" onclick="abrirModalVenta('M')" disabled>Vender Blend</button>
                         </div>
                         <div class="mercado-panel">
                             <h4>Mercado de emergencia</h4>
@@ -110,6 +111,10 @@
                             <div class="mercado-track-grupo" data-variedad="E">
                                 <div class="mercado-track-etiqueta">Geisha: <span id="precio-mercado-E">--</span>&euro;</div>
                                 <div class="mercado-track" id="track-mercado-E"></div>
+                            </div>
+                            <div class="mercado-track-grupo" data-variedad="M">
+                                <div class="mercado-track-etiqueta">Blend: <span id="precio-mercado-M">--</span>&euro;</div>
+                                <div class="mercado-track" id="track-mercado-M"></div>
                             </div>
                         </div>
                     </div>
@@ -154,6 +159,15 @@
                                         </button>
                                     </div>
                                 </div>
+                                <div class="tostadora-card">
+                                    <h4>Blend de la Casa</h4>
+                                    <p class="tostadora-estado">Requiere Laboratorio + investigación</p>
+                                    <div class="tostadora-botones">
+                                        <button class="btn-accion btn-tostadora" id="btn-mezclar" onclick="abrirModalBlend()" disabled>
+                                            Mezclar Blend
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </details>
@@ -175,6 +189,12 @@
                         <summary>Infraestructura</summary>
                         <div class="panel-seccion-cuerpo">
                             <div id="infraestructura-grid" class="infraestructura-grid"></div>
+                            <button class="btn-accion" id="btn-investigar" onclick="abrirModalInvestigacion()" disabled>
+                                🔬 Investigar variedad (1 PA)
+                            </button>
+                            <button class="btn-accion" id="btn-taller" onclick="abrirModalTaller()" disabled>
+                                🔧 Mejorar infraestructura (1 PA)
+                            </button>
                         </div>
                     </details>
 
@@ -213,6 +233,12 @@
                                 <td><span id="inv-tostado_artesanal-E-1">0</span></td>
                                 <td><span id="inv-tostado_industrial-E-1">0</span></td>
                             </tr>
+                            <tr>
+                                <th>Blend</th>
+                                <td><span id="inv-verde-M-1">0</span></td>
+                                <td>&mdash;</td>
+                                <td>&mdash;</td>
+                            </tr>
                         </tbody>
                     </table>
 
@@ -239,6 +265,12 @@
                                 <td><span id="inv-verde-E-2">0</span></td>
                                 <td><span id="inv-tostado_artesanal-E-2">0</span></td>
                                 <td><span id="inv-tostado_industrial-E-2">0</span></td>
+                            </tr>
+                            <tr>
+                                <th>Blend</th>
+                                <td><span id="inv-verde-M-2">0</span></td>
+                                <td>&mdash;</td>
+                                <td>&mdash;</td>
                             </tr>
                         </tbody>
                     </table>
@@ -324,22 +356,52 @@
         <div class="modal-infraestructura-contenido">
             <h3>Construir loseta</h3>
             <p>Elige qué edificio construir en esta casilla:</p>
-            <div class="modal-infraestructura-opciones">
-                <button class="btn-accion" onclick="confirmarConstruirLoseta('CAFETERIA')">
-                    Cafetería Propia (8000€)<br>
-                    <small>+15€ por saco de café verde vendido</small>
-                </button>
-                <button class="btn-accion" onclick="confirmarConstruirLoseta('CENTRO_PROCESAMIENTO')">
-                    Centro de Procesamiento (6000€)<br>
-                    <small>-10€ de coste por saco procesado</small>
-                </button>
-                <button class="btn-accion" onclick="confirmarConstruirLoseta('ALMACEN_AMPLIADO')">
-                    Almacén Ampliado (4000€)<br>
-                    <small>+50 sacos de capacidad</small>
-                </button>
+            <div class="modal-infraestructura-opciones" id="modal-infraestructura-opciones">
+                <!-- Se genera dinámicamente desde infraestructuraConfig -->
             </div>
             <div class="modal-tostado-botones">
                 <button class="btn-modal-cancelar" onclick="cerrarModalInfraestructura()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalInvestigacion">
+        <div class="modal-infraestructura-contenido">
+            <h3>Investigar variedad</h3>
+            <p>Cada investigación cuesta dinero + 1 PA y mejora tu tablero de forma permanente:</p>
+            <div class="modal-infraestructura-opciones" id="modal-investigacion-opciones">
+                <!-- Se genera dinámicamente desde investigacionVariedadesConfig -->
+            </div>
+            <div class="modal-tostado-botones">
+                <button class="btn-modal-cancelar" onclick="cerrarModalInvestigacion()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalTaller">
+        <div class="modal-infraestructura-contenido modal-taller-contenido">
+            <h3>Mejorar infraestructura</h3>
+            <p>Cada mejora cuesta dinero + 1 PA:</p>
+            <div class="modal-taller-opciones" id="modal-taller-opciones">
+                <!-- Se genera dinámicamente desde mejorasInfraestructuraConfig -->
+            </div>
+            <div class="modal-tostado-botones">
+                <button class="btn-modal-cancelar" onclick="cerrarModalTaller()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalBlend">
+        <div class="modal-infraestructura-contenido">
+            <h3>Mezclar Blend de la Casa</h3>
+            <p>Receta: <strong id="modal-blend-receta">--</strong></p>
+            <label for="modal-blend-lotes">Lotes a mezclar</label>
+            <input type="number" id="modal-blend-lotes" min="1" value="1" onchange="actualizarCosteBlendModal()" oninput="actualizarCosteBlendModal()">
+            <p>Coste estimado: <strong id="modal-blend-coste">0 €</strong></p>
+            <p>Producci&oacute;n: <strong id="modal-blend-produccion">--</strong></p>
+            <div class="modal-tostado-botones">
+                <button class="btn-modal-aceptar" onclick="confirmarMezclarBlend()">Mezclar (1 PA)</button>
+                <button class="btn-modal-cancelar" onclick="cerrarModalBlend()">Cancelar</button>
             </div>
         </div>
     </div>

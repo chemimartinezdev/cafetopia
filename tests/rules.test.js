@@ -79,7 +79,7 @@ test('getMarketMultiplier consulta una tabla precalculada, no una formula en cal
 });
 
 test('getMarketTrack devuelve 8 casillas crecientes por variedad', () => {
-    ['A', 'B', 'E'].forEach((variety) => {
+    ['A', 'B', 'E', 'M'].forEach((variety) => {
         const track = getMarketTrack(variety);
         assert.equal(track.length, 8);
         for (let i = 1; i < track.length; i += 1) {
@@ -307,6 +307,255 @@ test('getCosteTostadorasJugador fusiona el override manteniendo el resto de cost
     assert.equal(resultado.B, 1700);
     assert.equal(resultado.A, BASE_ROASTER_COSTS.A);
     assert.equal(resultado.E, BASE_ROASTER_COSTS.E);
+});
+
+const INVESTIGACION_CONFIG = {
+    coste: 1200,
+    paRequeridos: 1,
+    mejoras: [
+        { id: 'robusta_saco', variedad: 'A', campo: 'produccionSacos', delta: 1 },
+        { id: 'arabica_rapida', variedad: 'B', campo: 'tiempoCrecimiento', delta: -1, unico: true }
+    ]
+};
+
+function ctxInvestigacion(playerOverrides = {}) {
+    const player = {
+        paisConfig: null,
+        dinero: 5000,
+        paRestantes: 3,
+        activos: { infraestructura: { grid: Array(9).fill(null) } },
+        mejoras: { variedades: {}, hechas: {} },
+        inventario: {},
+        ...playerOverrides
+    };
+    return {
+        players: [player],
+        playerIndex: 0,
+        gameState: { partidaFinalizada: false },
+        varieties: BASE_VARIETIES,
+        processes: BASE_PROCESSES,
+        roasterCosts: BASE_ROASTER_COSTS,
+        contracts: [],
+        investigacionVariedadesConfig: INVESTIGACION_CONFIG
+    };
+}
+
+test('validateAction INVESTIGAR_VARIEDAD requiere la loseta LABORATORIO en el grid', () => {
+    const sinLab = ctxInvestigacion();
+    assert.equal(rules.validateAction('INVESTIGAR_VARIEDAD', { mejoraId: 'robusta_saco' }, sinLab), false);
+
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const conLab = ctxInvestigacion({ activos: { infraestructura: { grid } } });
+    assert.equal(rules.validateAction('INVESTIGAR_VARIEDAD', { mejoraId: 'robusta_saco' }, conLab), true);
+});
+
+test('validateAction INVESTIGAR_VARIEDAD rechaza una mejora unica ya investigada', () => {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const ctx = ctxInvestigacion({
+        activos: { infraestructura: { grid } },
+        mejoras: { variedades: {}, hechas: { arabica_rapida: 1 } }
+    });
+    assert.equal(rules.validateAction('INVESTIGAR_VARIEDAD', { mejoraId: 'arabica_rapida' }, ctx), false);
+    // una repetible sí se puede volver a investigar
+    assert.equal(rules.validateAction('INVESTIGAR_VARIEDAD', { mejoraId: 'robusta_saco' }, ctx), true);
+});
+
+test('validateAction INVESTIGAR_VARIEDAD rechaza por dinero insuficiente', () => {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const ctx = ctxInvestigacion({ activos: { infraestructura: { grid } }, dinero: 800 });
+    assert.equal(rules.validateAction('INVESTIGAR_VARIEDAD', { mejoraId: 'robusta_saco' }, ctx), false);
+});
+
+test('validateAction INVESTIGAR_VARIEDAD rechaza un id de mejora inexistente', () => {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const ctx = ctxInvestigacion({ activos: { infraestructura: { grid } } });
+    assert.equal(rules.validateAction('INVESTIGAR_VARIEDAD', { mejoraId: 'no_existe' }, ctx), false);
+});
+
+const MEJORAS_INFRA_CONFIG = {
+    paRequeridos: 1,
+    mejoras: [
+        { id: 'silo_capacidad', familia: 'silos', coste: 1500, repetible: true, efecto: { infra: { capacidadPorSilo: 3 } } },
+        { id: 'silo_limite', familia: 'silos', coste: 2500, maxVeces: 3, efecto: { infra: { limiteSilos: 1 } } },
+        { id: 'cafeteria_plus', familia: 'losetas', coste: 1800, unico: true, requiereLoseta: 'CAFETERIA', efecto: { infra: { CAFETERIA: { bonoVentaVerdePorSaco: 15 } } } },
+        { id: 'receta_industrial', familia: 'tostadoras', coste: 2000, unico: true, efecto: { procesos: { TOSTADO_INDUSTRIAL: { loteSalida: 1 } } } }
+    ]
+};
+
+function ctxTaller(playerOverrides = {}) {
+    const grid = Array(9).fill(null); grid[0] = 'TALLER';
+    const player = {
+        paisConfig: null,
+        dinero: 5000,
+        paRestantes: 3,
+        activos: { silos: 0, infraestructura: { grid } },
+        mejoras: { variedades: {}, procesos: {}, roasterCosts: {}, infra: {}, eventos: {}, hechas: {} },
+        inventario: {},
+        ...playerOverrides
+    };
+    return {
+        players: [player],
+        playerIndex: 0,
+        gameState: { partidaFinalizada: false },
+        varieties: BASE_VARIETIES,
+        processes: BASE_PROCESSES,
+        roasterCosts: BASE_ROASTER_COSTS,
+        contracts: [],
+        almacenamientoConfig: { limiteSilos: 5, costeSilo: 2500 },
+        mejorasInfraestructuraConfig: MEJORAS_INFRA_CONFIG
+    };
+}
+
+test('getCapacidadPorSilo suma el delta de mejoras del Taller', () => {
+    const player = { mejoras: { infra: { capacidadPorSilo: 3 } } };
+    assert.equal(rules.getCapacidadPorSilo(player, 15), 18);
+    assert.equal(rules.getCapacidadPorSilo({}, 15), 15);
+});
+
+test('getLimiteSilos suma el delta de mejoras del Taller', () => {
+    const player = { mejoras: { infra: { limiteSilos: 2 } } };
+    assert.equal(rules.getLimiteSilos(player, 5), 7);
+});
+
+test('getInfraTipoConfig dobla el efecto de una loseta con la mejora del Taller', () => {
+    const player = { mejoras: { infra: { CAFETERIA: { bonoVentaVerdePorSaco: 15 } } } };
+    const base = { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 };
+    assert.equal(rules.getInfraTipoConfig(player, 'CAFETERIA', base).bonoVentaVerdePorSaco, 30);
+    // sin mejora, la config sale igual
+    assert.equal(rules.getInfraTipoConfig({}, 'CAFETERIA', base).bonoVentaVerdePorSaco, 15);
+});
+
+test('getEventoEfectoMitigado reduce un efecto negativo sin volverlo positivo', () => {
+    const player = { mejoras: { eventos: { plagas: 1, huelga: 2 } } };
+    assert.equal(rules.getEventoEfectoMitigado(player, -2, 'plagas'), -1);
+    assert.equal(rules.getEventoEfectoMitigado(player, -5, 'huelga'), -3);
+    // mitigacion mayor que el efecto: se queda en 0, nunca positivo
+    assert.equal(rules.getEventoEfectoMitigado({ mejoras: { eventos: { plagas: 5 } } }, -2, 'plagas'), 0);
+    // efecto positivo (Lluvias): no se toca
+    assert.equal(rules.getEventoEfectoMitigado(player, 1, 'lluvias'), 1);
+});
+
+test('getProcesosJugador aplica el delta de la mejora de receta del Taller (loteSalida 9->10)', () => {
+    const player = { paisConfig: null, mejoras: { procesos: { TOSTADO_INDUSTRIAL: { loteSalida: 1 } } } };
+    const r = rules.getProcesosJugador(player, BASE_PROCESSES);
+    assert.equal(r.TOSTADO_INDUSTRIAL.loteSalida, BASE_PROCESSES.TOSTADO_INDUSTRIAL.loteSalida + 1);
+});
+
+test('validateAction COMPRAR_SILO respeta el limite de silos ampliado por mejoras', () => {
+    const ctx = ctxTaller({
+        activos: { silos: 5, infraestructura: { grid: (() => { const g = Array(9).fill(null); g[0] = 'TALLER'; return g; })() } },
+        mejoras: { infra: { limiteSilos: 2 }, hechas: {} },
+        dinero: 5000
+    });
+    // con limite base 5 seria invalido; con +2 de mejora, el 6o silo es valido
+    assert.equal(rules.validateAction('COMPRAR_SILO', {}, ctx), true);
+});
+
+test('validateAction MEJORAR_INFRAESTRUCTURA requiere TALLER, loseta base para *_plus y respeta unico/maxVeces', () => {
+    const conTaller = ctxTaller();
+    assert.equal(rules.validateAction('MEJORAR_INFRAESTRUCTURA', { mejoraId: 'silo_capacidad' }, conTaller), true);
+
+    // sin taller
+    const sinTaller = ctxTaller({ activos: { silos: 0, infraestructura: { grid: Array(9).fill(null) } } });
+    assert.equal(rules.validateAction('MEJORAR_INFRAESTRUCTURA', { mejoraId: 'silo_capacidad' }, sinTaller), false);
+
+    // cafeteria_plus requiere la loseta CAFETERIA
+    assert.equal(rules.validateAction('MEJORAR_INFRAESTRUCTURA', { mejoraId: 'cafeteria_plus' }, conTaller), false);
+    const conCafeteria = ctxTaller({
+        activos: { silos: 0, infraestructura: { grid: (() => { const g = Array(9).fill(null); g[0] = 'TALLER'; g[1] = 'CAFETERIA'; return g; })() } },
+        mejoras: { infra: {}, hechas: {} }
+    });
+    assert.equal(rules.validateAction('MEJORAR_INFRAESTRUCTURA', { mejoraId: 'cafeteria_plus' }, conCafeteria), true);
+
+    // maxVeces
+    const enTope = ctxTaller({ mejoras: { infra: {}, hechas: { silo_limite: 3 } } });
+    assert.equal(rules.validateAction('MEJORAR_INFRAESTRUCTURA', { mejoraId: 'silo_limite' }, enTope), false);
+});
+
+const BASE_VARIETIES_M = {
+    ...BASE_VARIETIES,
+    M: { nombre: 'Blend de la Casa', costePlantacion: null, tiempoCrecimiento: null, produccionSacos: 0, precioVentaEmergencia: 260, costeAlmacenamiento: 35 }
+};
+
+const BASE_PROCESSES_BLEND = {
+    ...BASE_PROCESSES,
+    BLEND_CASA: { nombre: 'Blend de la Casa', esBlend: true, requiereLaboratorio: true, granosEntrada: { A: 2, B: 1 }, loteEntradaTotal: 3, loteSalida: 3, salidaKey: 'verde_M', costeProcesado: 20 }
+};
+
+test('getOfferFactor usa tramos de M (= Arabica) y cae al default para variedad desconocida', () => {
+    // M comparte los tramos de Arabica [3,6,10]
+    assert.equal(rules.getOfferFactor('M', 3), rules.getOfferFactor('B', 3));
+    assert.equal(rules.getOfferFactor('M', 12), 0.7);
+    // variedad desconocida -> tramos default [4,8,12]
+    assert.equal(rules.getOfferFactor('Z', 4), 1.15);
+    assert.equal(rules.getOfferFactor('Z', 13), 0.7);
+});
+
+test('getMarketTrack de M tiene 8 casillas crecientes en un rango propio', () => {
+    const track = rules.getMarketTrack('M');
+    assert.equal(track.length, 8);
+    for (let i = 1; i < track.length; i += 1) assert.ok(track[i] > track[i - 1]);
+});
+
+test('validateAction PLANTAR rechaza el BLEND (costePlantacion null)', () => {
+    const ctx = {
+        players: [{ paisConfig: null, dinero: 99999, paRestantes: 3, activos: {}, inventario: {}, mejoras: {} }],
+        playerIndex: 0,
+        gameState: { partidaFinalizada: false },
+        varieties: BASE_VARIETIES_M,
+        processes: BASE_PROCESSES_BLEND,
+        roasterCosts: BASE_ROASTER_COSTS,
+        contracts: []
+    };
+    assert.equal(rules.validateAction('PLANTAR', { tipo: 'M' }, ctx), false);
+    assert.equal(rules.validateAction('PLANTAR', { tipo: 'A' }, ctx), true);
+});
+
+function ctxBlend(playerOverrides = {}) {
+    const grid = Array(9).fill(null); grid[0] = 'LABORATORIO';
+    const player = {
+        paisConfig: null,
+        dinero: 5000,
+        paRestantes: 3,
+        activos: { infraestructura: { grid } },
+        mejoras: { variedades: {}, hechas: {}, blendDesbloqueado: true },
+        inventario: { verde_A: 10, verde_B: 10, verde_M: 0 },
+        ...playerOverrides
+    };
+    return {
+        players: [player],
+        playerIndex: 0,
+        gameState: { partidaFinalizada: false },
+        varieties: BASE_VARIETIES_M,
+        processes: BASE_PROCESSES_BLEND,
+        roasterCosts: BASE_ROASTER_COSTS,
+        contracts: []
+    };
+}
+
+test('validateAction MEZCLAR_BLEND requiere LABORATORIO + blendDesbloqueado + stock + dinero', () => {
+    assert.equal(rules.validateAction('MEZCLAR_BLEND', { lotes: 2 }, ctxBlend()), true);
+
+    // sin blendDesbloqueado
+    assert.equal(
+        rules.validateAction('MEZCLAR_BLEND', { lotes: 1 }, ctxBlend({ mejoras: { blendDesbloqueado: false, hechas: {}, variedades: {} } })),
+        false
+    );
+    // sin laboratorio
+    assert.equal(
+        rules.validateAction('MEZCLAR_BLEND', { lotes: 1 }, ctxBlend({ activos: { infraestructura: { grid: Array(9).fill(null) } } })),
+        false
+    );
+    // lotes no entero / cero
+    assert.equal(rules.validateAction('MEZCLAR_BLEND', { lotes: 0 }, ctxBlend()), false);
+    assert.equal(rules.validateAction('MEZCLAR_BLEND', { lotes: 1.5 }, ctxBlend()), false);
+});
+
+test('validateAction MEZCLAR_BLEND rechaza si falta uno de los dos granos de entrada', () => {
+    // 2 lotes necesitan 4 verde_A + 2 verde_B; solo hay 3 de A
+    const ctx = ctxBlend({ inventario: { verde_A: 3, verde_B: 10, verde_M: 0 } });
+    assert.equal(rules.validateAction('MEZCLAR_BLEND', { lotes: 2 }, ctx), false);
+    assert.equal(rules.validateAction('MEZCLAR_BLEND', { lotes: 1 }, ctx), true);
 });
 
 test('validateAction PLANTAR usa el coste de plantacion del pais del jugador, no el base', () => {
