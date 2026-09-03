@@ -25,6 +25,9 @@ const gameState = {
     preciosMercado: {}, // Se recalcula al inicio de cada ronda
     eventoRonda: null,
     modificadoresRonda: {},
+    mazoEventos: [],        // Mazo de eventos barajado al empezar la partida (ids de eventosRonda)
+    eventoIndice: 0,        // Puntero: proxima carta del mazo a sacar
+    semillaPartida: null,   // Semilla aleatoria de la partida; el host la fija y se sincroniza
     precioBaseMercado: 100, // Precio base inicial por saco (Nivel A)
     costeAlmacenamiento: 50, // Coste por saco no vendido/procesado
     puntosVictoriaGanancia: 1, // 1 PV por cada unidad de beneficio (ej. 1000€)
@@ -70,6 +73,19 @@ let jugadores = [
                 grid: Array(9).fill(null)  // Cuadricula 3x3: cada casilla null o el tipo de loseta construida
             }
         },
+        // Mejoras permanentes (Laboratorio / Taller). 2A fuente de overrides, aparte
+        // del pais: los helpers de rules.js SUMAN estos deltas sobre base+pais. Se
+        // sincroniza sola (buildSerializableState clona window.jugadores entero) y va
+        // en el checksum (sync.generateChecksum incluye 'mejoras').
+        mejoras: {
+            variedades: {},   // deltas: { A: { produccionSacos: 2 } }
+            procesos: {},      // deltas: { TOSTADO_INDUSTRIAL: { loteSalida: 1 } }
+            roasterCosts: {},  // deltas: { A: -300 }
+            infra: {},          // deltas: { capacidadPorSilo: 3, CAFETERIA: { bonoVentaVerdePorSaco: 15 } }
+            eventos: {},         // mitigacion: { plagas: 1, huelga: 2 }
+            hechas: {},          // contador por id de mejora (unico / maxVeces / UI)
+            blendDesbloqueado: false
+        },
         almacenamiento: {
             capacidadBase: 20,  // Capacidad gratis inicial
             capacidadTotal: 20  // Se recalcula: base + (silos * 15)
@@ -105,6 +121,15 @@ let jugadores = [
             infraestructura: {
                 grid: Array(9).fill(null)  // Cuadricula 3x3: cada casilla null o el tipo de loseta construida
             }
+        },
+        mejoras: {
+            variedades: {},
+            procesos: {},
+            roasterCosts: {},
+            infra: {},
+            eventos: {},
+            hechas: {},
+            blendDesbloqueado: false
         },
         almacenamiento: {
             capacidadBase: 20,  // Capacidad gratis inicial
@@ -171,13 +196,22 @@ window.costeTostadoras = costeTostadoras;
 // demanda para el jugador que este consultando. Los overrides son parciales: solo
 // los campos mencionados cambian, el resto de cada variedad/proceso sigue siendo
 // el valor base.
+// Cada pais lleva ademas `bandera` (imagen en /public), `bonusTexto` (resumen corto
+// del override para la UI) y `lore` (razon historica real, resumida de
+// 2026_07_20_PAISES_LORE.md) -- se muestran en el hover del modal de seleccion de pais.
 const paisesConfig = {
     BRASIL: {
         nombre: "Brasil",
+        bandera: "flag_brasil.png",
+        bonusTexto: "Robusta: plantar 500€ → 400€",
+        lore: "Mayor productor mundial desde el siglo XIX, cuando llevó el cultivo a escala industrial. Sembrar café ahí es más barato por volumen.",
         overridesVariedades: { [ROBUSTA]: { costePlantacion: 400 } }
     },
     VIETNAM: {
         nombre: "Vietnam",
+        bandera: "flag_vietnam.png",
+        bonusTexto: "Empiezas con la tostadora de Robusta ya construida (ahorras 1500€)",
+        lore: "Pasó de productor marginal a segundo exportador mundial en unas décadas, casi todo Robusta para café industrial e instantáneo. Infraestructura de tueste lista desde el minuto uno.",
         // La tostadora es por variedad, no por proceso (ambos procesos comparten
         // la tostadora de una variedad) -- Vietnam empieza con la de Robusta ya
         // construida (ahorra 1500€), coherente con ser el mayor productor mundial
@@ -186,26 +220,44 @@ const paisesConfig = {
     },
     COLOMBIA: {
         nombre: "Colombia",
+        bandera: "flag_colombia.png",
+        bonusTexto: "Arábica: +40€/saco al vender en el mercado de emergencia",
+        lore: "Construyó su identidad cafetera entera alrededor del Arábica lavado de alta calidad, con marca país reconocida mundialmente. Ese prestigio se paga mejor.",
         overridesVariedades: { [ARABICA]: { precioVentaEmergencia: 240 } }
     },
     INDONESIA: {
         nombre: "Indonesia",
+        bandera: "flag_indonesia.png",
+        bonusTexto: "Tostado Industrial: −5€/saco procesado",
+        lore: "Histórico productor de Robusta y de cafés de proceso húmedo particular, con una industria de procesado a gran volumen muy consolidada para exportación e instantáneo.",
         overridesProcesos: { TOSTADO_INDUSTRIAL: { costeProcesado: 25 } }
     },
     ETIOPIA: {
         nombre: "Etiopía",
+        bandera: "flag_etiopia.png",
+        bonusTexto: "Geisha: plantar 3000€ → 2500€",
+        lore: "Cuna genética del café: todas las variedades Arábica del mundo, la Geisha incluida, descienden de bosques etíopes. Cultivar variedades finas allí es más natural y barato.",
         overridesVariedades: { [GEISHA]: { costePlantacion: 2500 } }
     },
     UGANDA: {
         nombre: "Uganda",
+        bandera: "flag_uganda.png",
+        bonusTexto: "Robusta: 5 → 6 sacos por parcela",
+        lore: "Uno de los mayores exportadores de Robusta de África, con altitud y suelo volcánico especialmente favorables para esta variedad. Más producción por parcela plantada.",
         overridesVariedades: { [ROBUSTA]: { produccionSacos: 6 } }
     },
     INDIA: {
         nombre: "India",
+        bandera: "flag_india.png",
+        bonusTexto: "Tostadora de Arábica: 2000€ → 1700€",
+        lore: "Café cultivado bajo sombra junto a especias (el \"Monsooned Malabar\"), con una industria artesanal de tueste de largo recorrido y menor coste de montaje.",
         overridesCosteTostadoras: { [ARABICA]: 1700 }
     },
     HONDURAS: {
         nombre: "Honduras",
+        bandera: "flag_honduras.png",
+        bonusTexto: "Arábica: crece en 1 ronda en vez de 2",
+        lore: "Mayor productor de Centroamérica y de los que más rápido ha crecido en volumen en dos décadas, con ciclos de cultivo optimizados y alta densidad de plantación.",
         overridesVariedades: { [ARABICA]: { tiempoCrecimiento: 1 } }
     }
 };
@@ -240,7 +292,7 @@ window.almacenamientoConfig = almacenamientoConfig;
 // construir — no se recalcula ronda a ronda.
 const infraestructuraConfig = {
     tamanoGrid: 3,              // Cuadricula 3x3 = 9 casillas
-    limiteLosetas: 2,           // Maximo 2 edificios por jugador
+    limiteLosetas: 4,           // Maximo 4 edificios por jugador (Lab + Taller + 3 originales no caben en 2)
     bonoAdyacencia: 150,        // EUR fijos al construir junto a otra loseta ocupada
     tipos: {
         CAFETERIA: {

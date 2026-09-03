@@ -49,6 +49,19 @@ test('el checksum cambia si diverge el dinero o los activos aunque PA/PV/ronda c
     assert.notEqual(checksumBase, gameSync.generateChecksum(gameState, conTostadora));
 });
 
+test('el checksum cambia si divergen las mejoras o la capacidad de almacen de un jugador', () => {
+    const gameSync = new GameSync(null);
+    const gameState = { jugadorActual: 0, rondaActual: 3 };
+
+    const base = [createPlayer(), createPlayer()];
+    const conMejora = [createPlayer({ mejoras: { variedades: { A: { produccionSacos: 1 } } } }), createPlayer()];
+    const conMasCapacidad = [createPlayer({ almacenamiento: { capacidadBase: 20, capacidadTotal: 38 } }), createPlayer()];
+
+    const checksumBase = gameSync.generateChecksum(gameState, base);
+    assert.notEqual(checksumBase, gameSync.generateChecksum(gameState, conMejora));
+    assert.notEqual(checksumBase, gameSync.generateChecksum(gameState, conMasCapacidad));
+});
+
 test('verifyChecksum detecta una desincronizacion de inventario contra el estado global', () => {
     const gameState = { jugadorActual: 0, rondaActual: 1 };
     const jugadoresLocal = [createPlayer({ inventario: { verde_A: 3, verde_B: 0, verde_E: 0 } }), createPlayer()];

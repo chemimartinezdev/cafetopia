@@ -248,6 +248,51 @@ test('getVariedadesJugador fusiona el override parcial sin pisar otros campos', 
     assert.deepEqual(resultado.E, BASE_VARIETIES.E);
 });
 
+test('getVariedadesJugador suma los deltas de mejoras sobre la base', () => {
+    const jugador = { paisConfig: null, mejoras: { variedades: { A: { produccionSacos: 2, precioVentaEmergencia: 10 } } } };
+    const resultado = rules.getVariedadesJugador(jugador, BASE_VARIETIES);
+    assert.equal(resultado.A.produccionSacos, BASE_VARIETIES.A.produccionSacos + 2);
+    assert.equal(resultado.A.precioVentaEmergencia, BASE_VARIETIES.A.precioVentaEmergencia + 10);
+    // campos no tocados intactos
+    assert.equal(resultado.A.costePlantacion, BASE_VARIETIES.A.costePlantacion);
+    assert.deepEqual(resultado.B, BASE_VARIETIES.B);
+});
+
+test('getVariedadesJugador suma delta de mejora ENCIMA del override de pais', () => {
+    const jugador = {
+        paisConfig: { overridesVariedades: { A: { produccionSacos: 6 } } },  // Uganda
+        mejoras: { variedades: { A: { produccionSacos: 2 } } }
+    };
+    const resultado = rules.getVariedadesJugador(jugador, BASE_VARIETIES);
+    assert.equal(resultado.A.produccionSacos, 8);  // 6 (pais) + 2 (mejora)
+});
+
+test('getVariedadesJugador respeta el piso: tiempoCrecimiento nunca baja de 1', () => {
+    const jugador = { paisConfig: null, mejoras: { variedades: { B: { tiempoCrecimiento: -5 } } } };
+    const resultado = rules.getVariedadesJugador(jugador, BASE_VARIETIES);
+    assert.equal(resultado.B.tiempoCrecimiento, 1);
+});
+
+test('getVariedadesJugador sin campo mejoras se comporta como antes', () => {
+    const jugador = { paisConfig: null };
+    assert.deepEqual(rules.getVariedadesJugador(jugador, BASE_VARIETIES), BASE_VARIETIES);
+});
+
+test('getProcesosJugador suma delta de mejora (loteSalida) sobre base+pais', () => {
+    const jugador = { paisConfig: null, mejoras: { procesos: { TOSTADO_INDUSTRIAL: { loteSalida: 1 } } } };
+    const resultado = rules.getProcesosJugador(jugador, BASE_PROCESSES);
+    assert.equal(resultado.TOSTADO_INDUSTRIAL.loteSalida, BASE_PROCESSES.TOSTADO_INDUSTRIAL.loteSalida + 1);
+    assert.deepEqual(resultado.TOSTADO_ARTESANAL, BASE_PROCESSES.TOSTADO_ARTESANAL);
+});
+
+test('getCosteTostadorasJugador suma delta de mejora con piso 0', () => {
+    const jugador = { paisConfig: null, mejoras: { roasterCosts: { A: -300, B: -99999 } } };
+    const resultado = rules.getCosteTostadorasJugador(jugador, BASE_ROASTER_COSTS);
+    assert.equal(resultado.A, BASE_ROASTER_COSTS.A - 300);
+    assert.equal(resultado.B, 0);  // piso
+    assert.equal(resultado.E, BASE_ROASTER_COSTS.E);
+});
+
 test('getProcesosJugador fusiona el override parcial sin pisar otros campos', () => {
     const jugador = { paisConfig: { overridesProcesos: { TOSTADO_INDUSTRIAL: { costeProcesado: 25 } } } };
     const resultado = rules.getProcesosJugador(jugador, BASE_PROCESSES);

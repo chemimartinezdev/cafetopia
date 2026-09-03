@@ -1,5 +1,59 @@
 # Changelog
 
+## 2026-09-03 (sesion 1)
+
+### Resumen
+Cuatro bloques de trabajo en la misma sesion de retomada del proyecto: (1) la seleccion de pais pasa de dos `<select>` de texto a un modal con las banderas de los 8 paises y hover con bonus + lore; (2) el evento de ronda deja de ser determinista y se baraja como un mazo de cartas con semilla de partida; (3) rediseno completo del layout de la UI para que quepa la informacion sin scroll infinito; (4) Fase A del sistema de Laboratorio/Talleres/Cafe Mezcla (ideas #11-#12 de Chemi) -- solo la infraestructura base, sin mecanicas nuevas jugables todavia.
+
+### Seleccion de pais como modal de banderas
+Archivos principales: `game.js`, `index.html`, `actions.js`, `styles.css`, `public/flag_*.png`
+
+- Los dos `<select>` de "Elige tablero de pais" se sustituyen por dos botones que abren `#modalPais`, un modal con las 8 banderas en cuadricula (`public/flag_brasil.png` ... `flag_honduras.png`, 8 archivos nuevos).
+- `paisesConfig` en `game.js` gana tres campos por pais: `bandera` (nombre del PNG), `bonusTexto` (resumen corto del override, p.ej. "Robusta: plantar 500€ → 400€") y `lore` (1-2 lineas de historia cafetera real, resumidas de `2026_07_20_PAISES_LORE.md`). Una sola fuente de verdad -- la UI lee de aqui, no hay objeto de textos aparte.
+- Al pasar el raton por una bandera, un **panel de detalle fijo** bajo la cuadricula (`#modalPaisDetalle`) muestra nombre + bonus (verde) + lore. Empezo como tooltip flotante pero se cambio a panel fijo tras revision: el tooltip se recortaba contra el borde del modal y tapaba otras banderas.
+- El pais que ya eligio el otro jugador aparece atenuado y bloqueado ("Ya elegido por el otro jugador"). Boton "Aleatorio" dentro del modal.
+- `abrirModalPais`/`cerrarModalPais`/`elegirPais`/`mostrarDetallePais` en `actions.js`; estado en `seleccionPaisJugador` (indexado por numero de jugador). `asignarPaisesJugadores` ya no lee los `<select>` sino este estado.
+- El resumen de jugadores (`actualizarResumenJugadores`) y el badge de pais del panel muestran bandera + nombre + bonus.
+
+### Evento de ronda como mazo barajado
+Archivos principales: `game.js`, `actions.js`
+
+- **Bug corregido:** el evento de ronda se elegia con `obtenerIndiceDeterministico(rondaActual + jugadorInicial*7)` -- una funcion determinista que en la ronda 1 (jugadorInicial 0) **siempre** daba Festival, y hacia toda la secuencia de eventos predecible entre partidas.
+- Nuevo `gameState.mazoEventos` / `eventoIndice` / `semillaPartida`. Al empezar la partida se genera una semilla aleatoria y se **baraja un mazo de 10 cartas** (2 copias de cada uno de los 5 eventos) con Fisher-Yates sembrado (`crearPRNG`, LCG). Cada ronda saca la siguiente carta; al agotarse el mazo se re-baraja.
+- Determinista dentro de una partida: en online el host fija `semillaPartida` y el mazo + puntero viajan al cliente dentro de `gameState` por el `state-sync` que ya existe -- sin tocar la capa de red. Partidas viejas / tests sin mazo: se auto-baraja con `Date.now()`.
+- `barajarMazoEventos` y `seleccionarEventoRonda` reescritas y exportadas a `window`.
+
+### Rediseno del layout de la UI
+Archivos principales: `index.html`, `styles.css`, `actions.js`, `ui-enhancements.js`
+
+- La rejilla de 3 columnas scrollables (`.contenedor-principal`) se sustituye por `.app-shell` = **cockpit horizontal full-width + cuerpo de 3 columnas con altura acotada** (`height: calc(100vh - 40px)`, cada columna con scroll propio). Se elimina `html,body{min-height:800px}`.
+- **Cockpit:** ronda + botones de ronda + marca, evento activo compacto, y el resumen de los 2 jugadores (movido desde la columna de contratos).
+- **Cuerpo:** columna `jugador` (solo el jugador activo) + columna `datos` (inventarios + parcelas + log) + columna `contratos` (solo `#contratos-listado`).
+- **Inventarios → tabla compacta 3x3** (`.tabla-inv`): filas Robusta/Arabica/Geisha x columnas Verde/Premium/Comercial, conservando todos los ids `#inv-*` para no tocar la logica de `actualizarIU`. De ~260px de alto a ~130px.
+- **Panel de jugador con secciones `<details>` colapsables** (`.panel-seccion`): Mercado (abierto por defecto), Procesamiento, Almacenamiento, Infraestructura (cerrados), Reputacion/Parcelas/Eventos (abiertos). Persistencia del estado abierto/cerrado en `localStorage` (`cafetopia:secciones`, con try/catch) via IIFE `persistirSecciones()` en `ui-enhancements.js`. En pantallas <900px todo cerrado salvo cultivo/venta.
+- El indicador de turno pasa de franja gorda con estilos inline a badge `.turno-badge`; stats del jugador en barra compacta `.stats-barra`.
+- `#modalPais` sacado de dentro de `.tablero` (era `position:fixed` anidado, funcionaba por casualidad) -> hermano de `.app-shell`.
+- ~12 sitios con estilos inline migrados a CSS. Nuevos breakpoints `@media (max-width: 1199px)` (cuerpo a 2 columnas) y `@media (max-width: 899px)` (1 columna, scroll de pagina).
+- `actualizarIU` retocado: color del header por clase `panel--j1`/`panel--j2` en vez de `style.color`; `classList.toggle('activo')` en la tabla de inventario en vez de reasignar `className`; `actualizarResumenJugadores` reescrita sin estilos inline.
+
+### Laboratorio / Talleres / Cafe Mezcla -- Fase A (infraestructura base)
+Archivos principales: `rules.js`, `game.js`, `sync.js`, `bot-runner.js`, `network-integration.js`, `network-actions-wrapper.js`
+
+Primera de 4 fases (plan completo en `~/.claude/plans/laboratorio-talleres-cafe-mezcla.md`). Sin mecanicas nuevas jugables -- solo deja el terreno preparado para las fases B (Laboratorio), C (Taller) y D (Cafe Mezcla).
+
+- **2A fuente de overrides:** `getMejorasJugador(player)` nuevo en `rules.js`. Los 3 helpers de fusion (`getVariedadesJugador`/`getProcesosJugador`/`getCosteTostadorasJugador`) ahora aplican los deltas de `player.mejoras` **encima** de base+pais, como suma con piso (`tiempoCrecimiento >= 1`, `costePlantacion >= 0`, etc.), no como reemplazo. El pais reemplaza el valor base, las mejoras suman un delta -- nunca compiten (p.ej. Uganda Robusta 6 + mejora "+2 sacos" = 8).
+- `jugador.mejoras` en ambos jugadores (`game.js`): `{ variedades, procesos, roasterCosts, infra, eventos, hechas, blendDesbloqueado }`. Se sincroniza sola (`buildSerializableState` clona `window.jugadores` entero).
+- `infraestructuraConfig.limiteLosetas` 2 → 4 (con Laboratorio + Taller + los 3 edificios actuales, 2 dejaba fuera casi todo).
+- **Cableado de `CONSTRUIR_LOSETA` completado:** antes funcionaba solo en local (onclick del modal). Ahora tiene `case` en `executeActionLocally` (`network-integration.js`), `construirLosetaWrapper` (`network-actions-wrapper.js`), y `sync.js` + `bot-runner.js` pasan `infraestructuraConfig` en el context de `validateAction`. **El bot nunca construia losetas** porque `bot-runner.construirContext` no pasaba `infraestructuraConfig` -- corregido.
+- `sync.generateChecksum` incluye ahora `mejoras` y `almacenamiento` de cada jugador (antes `capacidadTotal` vivia fuera de `activos` y no se comprobaba; las mejoras tampoco).
+
+### Verificacion realizada
+
+- `npm test` (`tests/run-tests.js`): 15/15 ok
+- `node --test tests/rules.test.js tests/network-rules.test.js tests/bot.test.js tests/sync.test.js`: 66/66 ok (7 tests nuevos de Fase A: deltas de mejoras sobre base y sobre override de pais, pisos, delta de proceso/tostadora, `limiteLosetas` 4, checksum sensible a `mejoras`/`almacenamiento`)
+- `npx playwright test` (`tests/e2e/game.spec.js`): 3/3 ok
+- Verificacion en navegador real (Playwright, borrada tras pasar): modal de banderas (8 banderas cargan, hover muestra bonus+lore, pais tomado se bloquea, badge de pais en partida); evento de ronda 1 varia entre 12 partidas nuevas y el mazo es determinista por semilla; layout sin scroll horizontal a 1920/1440/1280/1024/899/390 px, columnas con scroll propio, `<details>` persisten tras recarga; Fase A -- `construirLoseta` local aplica coste/capacidad/grid, `getVariedadesJugador` aplica deltas desde el navegador, el bot genera las 27 candidatas de loseta (antes 0), y `CONSTRUIR_LOSETA` se sincroniza host->cliente online con el dinero coincidiendo.
+
 ## 2026-07-20 (tableros asimetricos por pais)
 
 ### Resumen

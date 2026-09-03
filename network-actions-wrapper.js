@@ -18,7 +18,8 @@ function guardarFuncionesOriginales() {
     funcionesOriginales.pasarTurno = window.pasarTurno;
     funcionesOriginales.iniciarRonda = window.iniciarRonda;
     funcionesOriginales.comprarSilo = window.comprarSilo;
-    
+    funcionesOriginales.construirLoseta = window.construirLoseta;
+
     console.log('✅ Funciones originales guardadas:', Object.keys(funcionesOriginales));
 }
 
@@ -244,6 +245,18 @@ async function comprarSiloWrapper() {
     return await networkAction('COMPRAR_SILO', {});
 }
 
+async function construirLosetaWrapper(tipo, casilla) {
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        const fn = obtenerFuncionOriginal('construirLoseta');
+        if (typeof fn === 'function') {
+            return await fn(tipo, casilla);
+        }
+        return;
+    }
+
+    return await networkAction('CONSTRUIR_LOSETA', { tipo, casilla });
+}
+
 async function iniciarRondaWrapper() {
     console.log('🔄 iniciarRondaWrapper() llamado');
     console.log('📡 gameNetwork:', gameNetwork ? `modo: ${gameNetwork.gameMode}` : 'undefined');
@@ -282,6 +295,7 @@ function aplicarWrappersDeRed() {
     window.pasarTurno = pasarTurnoWrapper;
     window.iniciarRonda = iniciarRondaWrapper;
     window.comprarSilo = comprarSiloWrapper;
+    window.construirLoseta = construirLosetaWrapper;
 
     console.log('✅ Wrappers de red aplicados');
 }

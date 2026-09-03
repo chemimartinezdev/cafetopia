@@ -201,6 +201,32 @@ function obtenerIndiceDeterministico(max, semilla) {
     return seed % max;
 }
 
+// PRNG lineal congruente sembrado: mismo resultado para host y cliente si comparten
+// la semilla (gameState.semillaPartida), sin depender de Math.random().
+function crearPRNG(semilla) {
+    let estado = Math.abs(Math.floor(semilla)) % 233280 || 1;
+    return function () {
+        estado = (estado * 9301 + 49297) % 233280;
+        return estado / 233280;
+    };
+}
+
+// Baraja el mazo de eventos como cartas fisicas: dos copias de cada evento (para que
+// la secuencia dure toda la partida sin repetir la misma carta seguida de forma
+// obvia), mezcladas con Fisher-Yates sembrado. Guarda el resultado en gameState para
+// que la sincronizacion online lo lleve tal cual (el host lo genera una vez).
+function barajarMazoEventos(semilla) {
+    const ids = (window.eventosRonda || []).map((e) => e.id);
+    const mazo = [...ids, ...ids];
+    const rand = crearPRNG(semilla);
+    for (let i = mazo.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [mazo[i], mazo[j]] = [mazo[j], mazo[i]];
+    }
+    gameState.mazoEventos = mazo;
+    gameState.eventoIndice = 0;
+}
+
 function seleccionarEventoRonda() {
     if (!window.eventosRonda || window.eventosRonda.length === 0) {
         gameState.eventoRonda = null;
@@ -208,9 +234,17 @@ function seleccionarEventoRonda() {
         return;
     }
 
-    const semilla = gameState.rondaActual + (gameState.jugadorInicial * 7);
-    const indice = obtenerIndiceDeterministico(window.eventosRonda.length, semilla);
-    const evento = window.eventosRonda[indice];
+    // Si el mazo aun no existe (partida vieja, test) o se agoto, (re)barajar.
+    if (!Array.isArray(gameState.mazoEventos) || gameState.mazoEventos.length === 0) {
+        barajarMazoEventos(gameState.semillaPartida ?? Date.now());
+    }
+    if (gameState.eventoIndice >= gameState.mazoEventos.length) {
+        barajarMazoEventos((gameState.semillaPartida ?? 0) + gameState.rondaActual);
+    }
+
+    const idEvento = gameState.mazoEventos[gameState.eventoIndice];
+    gameState.eventoIndice += 1;
+    const evento = window.eventosRonda.find((e) => e.id === idEvento) || null;
 
     gameState.eventoRonda = evento;
     gameState.modificadoresRonda = evento?.efectos ? JSON.parse(JSON.stringify(evento.efectos)) : {};
@@ -480,20 +514,33 @@ function actualizarIU() {
     const nombreEl = document.getElementById('jugador-nombre');
     if (nombreEl) {
         nombreEl.textContent = `Panel de ${jugador.nombre}`;
-        nombreEl.style.color = gameState.jugadorActual === 0 ? '#e74c3c' : '#3498db';
+    }
+
+    // Color del header segun jugador activo (via clase, no estilo inline)
+    const headerEl = document.querySelector('.jugador-header');
+    if (headerEl) {
+        headerEl.classList.toggle('panel--j1', gameState.jugadorActual === 0);
+        headerEl.classList.toggle('panel--j2', gameState.jugadorActual === 1);
     }
 
     const paisEl = document.getElementById('jugador-pais');
     if (paisEl) {
-        paisEl.textContent = jugador.paisConfig ? `🌍 ${jugador.paisConfig.nombre}` : '';
+        if (jugador.paisConfig) {
+            const p = jugador.paisConfig;
+            const bandera = p.bandera
+                ? `<img src="public/${p.bandera}" alt="${p.nombre}" class="jugador-pais-bandera">`
+                : '🌍';
+            paisEl.innerHTML = `${bandera} <strong>${p.nombre}</strong> <span class="jugador-pais-bonus">${p.bonusTexto}</span>`;
+        } else {
+            paisEl.textContent = '';
+        }
     }
 
-    // Actualizar indicador de turno
+    // Badge de turno (compacto; color lo pone .jugador-header.panel--jN via CSS)
     const indicadorTurno = document.getElementById('indicador-turno');
     if (indicadorTurno) {
         const esJugadorInicial = gameState.jugadorActual === gameState.jugadorInicial;
-        indicadorTurno.textContent = `⭐ ES TU TURNO ${esJugadorInicial ? '(Jugador Inicial)' : ''} ⭐`;
-        indicadorTurno.style.background = gameState.jugadorActual === 0 ? '#e74c3c' : '#3498db';
+        indicadorTurno.textContent = esJugadorInicial ? 'Tu turno · inicial' : 'Tu turno';
     }
 
     const rondaEl = document.getElementById('ronda-actual');
@@ -506,31 +553,19 @@ function actualizarIU() {
     actualizarTrackReputacion(jugador);
     actualizarGridInfraestructura();
 
-    // Actualizar paneles superiores y inventarios de AMBOS jugadores
+    // Actualizar tablas de inventario de AMBOS jugadores
     jugadores.forEach((j, idx) => {
         const jugadorNum = idx + 1;
         const esActivo = idx === gameState.jugadorActual;
 
-        // Actualizar panel superior de stats (dinero, PV, PA)
-        const panelSuperior = document.getElementById(`jugador-panel-${jugadorNum}`);
-        if (panelSuperior) {
-            panelSuperior.className = `panel-jugador ${esActivo ? 'activo' : 'inactivo'}`;
-            panelSuperior.style.opacity = esActivo ? '1' : '0.5';
-        }
+        // Nombre del jugador en el caption de su tabla de inventario
+        const captionEl = document.getElementById(`inv-caption-${jugadorNum}`);
+        if (captionEl) captionEl.textContent = j.nombre;
 
-        const dineroEl = document.getElementById(`dinero-${jugadorNum}`);
-        if (dineroEl) dineroEl.textContent = j.dinero.toFixed(0);
-
-        const pvEl = document.getElementById(`pv-${jugadorNum}`);
-        if (pvEl) pvEl.textContent = j.puntosVictoria;
-
-        const paEl = document.getElementById(`pa-${jugadorNum}`);
-        if (paEl) paEl.textContent = j.paRestantes;
-
-        // Actualizar clases de panel de inventario (activo/inactivo)
-        const panelInv = document.querySelector(`.jugador-${jugadorNum}-inv`);
-        if (panelInv) {
-            panelInv.className = `panel-inventario jugador-${jugadorNum}-inv ${esActivo ? 'activo' : 'inactivo'}`;
+        // Resaltado de la tabla del jugador activo (sin pisar sus otras clases)
+        const tablaInv = document.querySelector(`.jugador-${jugadorNum}-inv`);
+        if (tablaInv) {
+            tablaInv.classList.toggle('activo', esActivo);
         }
 
         // Actualizar grano verde
@@ -563,9 +598,9 @@ function actualizarIU() {
         if (invTostadoIndE) invTostadoIndE.textContent = j.inventario.tostado_industrial_E ?? 0;
 
         // Actualizar parcelas de este jugador
-        let parcelasHTML = '<h4>🌱 Parcelas en Crecimiento:</h4>';
+        let parcelasHTML = `<h4>🌱 ${j.nombre}:</h4>`;
         if (j.parcelas.length === 0) {
-            parcelasHTML += '<p style="color: #999;">No hay cultivos activos</p>';
+            parcelasHTML += '<p class="parcelas-vacio">No hay cultivos activos</p>';
         } else {
             j.parcelas.forEach((p) => {
                 const progreso = '🌱'.repeat(Math.max(1, 4 - p.rondasRestantes));
@@ -727,37 +762,32 @@ function actualizarIU() {
     }
 }
 
-// Función para actualizar el resumen de jugadores
+// Resumen compacto de ambos jugadores en el cockpit (tarjetas con clases, sin estilos inline)
 function actualizarResumenJugadores() {
     const resumenEl = document.getElementById('resumen-jugadores');
     if (!resumenEl) return;
 
-    let html = '';
-    jugadores.forEach((j, index) => {
+    resumenEl.innerHTML = jugadores.map((j, index) => {
         const esActual = index === gameState.jugadorActual;
         const esInicial = index === gameState.jugadorInicial;
-        const color = index === 0 ? '#e74c3c' : '#3498db';
-        const borderStyle = esActual ? `3px solid ${color}` : '1px solid #ddd';
-        const bgColor = esActual ? 'rgba(52, 152, 219, 0.1)' : 'white';
 
-        html += `
-            <div style="border: ${borderStyle}; padding: 10px; margin-bottom: 10px; border-radius: 5px; background: ${bgColor};">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <h4 style="margin: 0; color: ${color};">
-                        ${j.nombre} ${esActual ? '⭐' : ''} ${esInicial ? '(Inicial)' : ''}
-                    </h4>
-                    <span style="font-weight: bold; color: ${j.paRestantes > 0 ? '#27ae60' : '#95a5a6'};">
-                        ${j.paRestantes} PA
-                    </span>
-                </div>
-                <div style="font-size: 0.9em; margin-top: 5px; color: #555;">
-                    💰 ${j.dinero.toFixed(0)}€ | ⭐ ${j.puntosVictoria} PV | 📄 ${j.contratosCompletados || 0} contratos
-                </div>
-            </div>
-        `;
-    });
+        const bandera = j.paisConfig?.bandera
+            ? `<img src="public/${j.paisConfig.bandera}" alt="" class="resumen-bandera">`
+            : '🌍';
+        const pais = j.paisConfig
+            ? `<span class="resumen-pais">${bandera} ${j.paisConfig.nombre} — ${j.paisConfig.bonusTexto}</span>`
+            : '';
 
-    resumenEl.innerHTML = html;
+        return `
+            <div class="resumen-card j${index + 1} ${esActual ? 'activo' : ''}">
+                <div class="resumen-top">
+                    <strong>${j.nombre}${esInicial ? ' <span class="resumen-inicial">inicial</span>' : ''}</strong>
+                    <span class="resumen-pa">${j.paRestantes} PA</span>
+                </div>
+                <div class="resumen-stats">💰 ${j.dinero.toFixed(0)}€ · ⭐ ${j.puntosVictoria} · 📄 ${j.contratosCompletados || 0}</div>
+                ${pais}
+            </div>`;
+    }).join('');
 }
 
 // ===================================
@@ -800,7 +830,99 @@ async function pasarTurno() {
 
 window.pasarTurno = pasarTurno;
 
-// Lee el selector de pais de cada jugador (o sortea uno de los no elegidos si esta
+// Seleccion de pais via modal de banderas (uno de los dos botones del panel de inicio
+// abre el modal; al clicar una bandera se guarda la clave aqui). 'ALEATORIO' = aun sin
+// elegir, se sortea en asignarPaisesJugadores. Indexado por numero de jugador (1, 2).
+const seleccionPaisJugador = { 1: 'ALEATORIO', 2: 'ALEATORIO' };
+let modalPaisJugadorActual = null;
+
+function abrirModalPais(numeroJugador) {
+    if (!window.paisesConfig) return;
+    modalPaisJugadorActual = numeroJugador;
+
+    const titulo = document.getElementById('modalPaisTitulo');
+    if (titulo) titulo.textContent = `Elige tablero de país — Jugador ${numeroJugador}`;
+
+    const grid = document.getElementById('modalPaisGrid');
+    if (grid) {
+        const elegidaOtro = seleccionPaisJugador[numeroJugador === 1 ? 2 : 1];
+        grid.innerHTML = Object.keys(paisesConfig).map((clave) => {
+            const pais = paisesConfig[clave];
+            const tomada = clave === elegidaOtro;
+            const seleccionada = clave === seleccionPaisJugador[numeroJugador];
+            return `
+                <button type="button"
+                    class="modal-pais-carta${seleccionada ? ' seleccionada' : ''}${tomada ? ' tomada' : ''}"
+                    data-pais="${clave}"
+                    onmouseenter="mostrarDetallePais('${clave}')"
+                    ${tomada ? 'disabled' : `onclick="elegirPais('${clave}')"`}>
+                    <img src="public/${pais.bandera}" alt="${pais.nombre}" class="modal-pais-bandera">
+                    <span class="modal-pais-nombre">${pais.nombre}</span>
+                </button>`;
+        }).join('');
+    }
+
+    mostrarDetallePais(null);
+
+    const overlay = document.getElementById('modalPais');
+    if (overlay) overlay.style.display = 'flex';
+}
+
+// Rellena el panel de detalle fijo del modal (bajo la cuadricula) con el bonus y el
+// lore del pais sobre el que esta el raton. Panel fijo en vez de tooltip flotante:
+// nunca se recorta contra el borde del modal ni tapa otras banderas.
+function mostrarDetallePais(clave) {
+    const panel = document.getElementById('modalPaisDetalle');
+    if (!panel) return;
+
+    const pais = clave ? paisesConfig[clave] : null;
+    if (!pais) {
+        panel.innerHTML = '<span class="modal-pais-detalle-placeholder">Pasa el ratón por una bandera para ver su ventaja y su historia.</span>';
+        return;
+    }
+
+    const elegidaOtro = seleccionPaisJugador[modalPaisJugadorActual === 1 ? 2 : 1];
+    const tomada = clave === elegidaOtro;
+    panel.innerHTML = `
+        <strong>${pais.nombre}</strong>
+        <span class="modal-pais-detalle-bonus">${pais.bonusTexto}</span>
+        <span class="modal-pais-detalle-lore">${pais.lore}</span>
+        ${tomada ? '<span class="modal-pais-detalle-tomada">Ya elegido por el otro jugador</span>' : ''}`;
+}
+
+function cerrarModalPais() {
+    const overlay = document.getElementById('modalPais');
+    if (overlay) overlay.style.display = 'none';
+    modalPaisJugadorActual = null;
+}
+
+function elegirPais(clave) {
+    if (modalPaisJugadorActual == null) return;
+    const numeroJugador = modalPaisJugadorActual;
+    seleccionPaisJugador[numeroJugador] = clave;
+
+    const bandera = document.getElementById(`btn-pais-bandera-${numeroJugador}`);
+    const nombre = document.getElementById(`btn-pais-nombre-${numeroJugador}`);
+    if (clave === 'ALEATORIO' || !paisesConfig[clave]) {
+        if (bandera) bandera.textContent = '🎲';
+        if (nombre) nombre.textContent = 'Aleatorio';
+    } else {
+        const pais = paisesConfig[clave];
+        if (bandera) bandera.innerHTML = `<img src="public/${pais.bandera}" alt="${pais.nombre}">`;
+        if (nombre) nombre.textContent = pais.nombre;
+    }
+
+    cerrarModalPais();
+}
+
+window.abrirModalPais = abrirModalPais;
+window.cerrarModalPais = cerrarModalPais;
+window.elegirPais = elegirPais;
+window.mostrarDetallePais = mostrarDetallePais;
+window.barajarMazoEventos = barajarMazoEventos;
+window.seleccionarEventoRonda = seleccionarEventoRonda;
+
+// Toma la eleccion de pais de cada jugador (o sortea uno de los no elegidos si esta
 // en "Aleatorio") y asigna jugador.paisConfig una unica vez, antes de la primera
 // ronda. Aplica tambien los efectos de inicializacion unica del pais (ej. Vietnam:
 // tostadora industrial ya construida) en el momento de la asignacion, no como una
@@ -811,8 +933,7 @@ function asignarPaisesJugadores() {
     const elegidas = [];
 
     jugadores.forEach((jugador, indice) => {
-        const select = document.getElementById(`pais-jugador-${indice + 1}`);
-        let clave = select ? select.value : 'ALEATORIO';
+        let clave = seleccionPaisJugador[indice + 1] || 'ALEATORIO';
 
         if (clave === 'ALEATORIO' || !paisesConfig[clave]) {
             const disponibles = claves.filter((c) => !elegidas.includes(c));
@@ -860,6 +981,15 @@ async function iniciarRonda() {
         gameState.rondaActual = 1;
         gameState.jugadorActual = 0;
         gameState.jugadorInicial = 0;
+
+        // Semilla de partida: en online la fija el host y viaja al cliente en el
+        // state-sync; en local siempre la fijamos aqui. Con ella se baraja el mazo
+        // de eventos una unica vez, para que cada partida tenga su propia secuencia.
+        const esClienteOnline = window.gameNetwork && window.gameNetwork.isHost === false;
+        if (!esClienteOnline || gameState.semillaPartida == null) {
+            gameState.semillaPartida = Math.floor(Math.random() * 233280);
+        }
+        barajarMazoEventos(gameState.semillaPartida);
 
         seleccionarEventoRonda();
         recalcularPreciosMercado();

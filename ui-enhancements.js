@@ -91,3 +91,36 @@
     const observer = new MutationObserver(aplicarMensaje);
     observer.observe(contenedor, { childList: true, subtree: true });
 })();
+
+// Persiste el estado abierto/cerrado de cada seccion colapsable (<details data-seccion>)
+// en localStorage. En pantallas estrechas y sin estado previo, cierra todo salvo las
+// acciones frecuentes.
+(function persistirSecciones() {
+    const KEY = 'cafetopia:secciones';
+    const SIEMPRE_ABIERTAS = ['eventos'];
+
+    function init() {
+        let estado = {};
+        try { estado = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (_) { estado = {}; }
+        const estrecho = window.matchMedia('(max-width: 899px)').matches;
+
+        document.querySelectorAll('details[data-seccion]').forEach((d) => {
+            const k = d.dataset.seccion;
+            if (Object.prototype.hasOwnProperty.call(estado, k)) {
+                d.open = !!estado[k];
+            } else if (estrecho && !SIEMPRE_ABIERTAS.includes(k)) {
+                d.open = false;
+            }
+            d.addEventListener('toggle', () => {
+                estado[k] = d.open;
+                try { localStorage.setItem(KEY, JSON.stringify(estado)); } catch (_) { /* noop */ }
+            });
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();

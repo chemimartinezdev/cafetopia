@@ -355,6 +355,10 @@ async function executeActionLocally(actionType, actionData) {
                 await funciones.comprarSilo?.();
                 return true;
 
+            case 'CONSTRUIR_LOSETA':
+                await funciones.construirLoseta?.(actionData.tipo, actionData.casilla);
+                return true;
+
             case 'PASAR_TURNO':
                 await funciones.pasarTurno?.();
                 return true;

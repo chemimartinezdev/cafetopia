@@ -21,6 +21,9 @@ class GameSync {
             almacenamientoConfig: global.almacenamientoConfig || {},
             contracts: global.contratosDisponibles || [],
             gameState: global.gameState || {},
+            infraestructuraConfig: global.infraestructuraConfig || {},
+            investigacionVariedadesConfig: global.investigacionVariedadesConfig || {},
+            mejorasInfraestructuraConfig: global.mejorasInfraestructuraConfig || {},
             isHost: !!isActorHost,
             playerIndex,
             players: global.jugadores || [],
@@ -39,9 +42,11 @@ class GameSync {
     generateChecksum(gameState, jugadores) {
         const stateString = JSON.stringify({
             activos: (jugadores || []).map((jugador) => jugador?.activos ?? {}),
+            almacenamiento: (jugadores || []).map((jugador) => jugador?.almacenamiento ?? {}),
             dinero: (jugadores || []).map((jugador) => jugador?.dinero ?? 0),
             inventario: (jugadores || []).map((jugador) => jugador?.inventario ?? {}),
             jugadorActual: gameState?.jugadorActual ?? 0,
+            mejoras: (jugadores || []).map((jugador) => jugador?.mejoras ?? {}),
             paRestantes: (jugadores || []).map((jugador) => jugador?.paRestantes ?? 0),
             parcelas: (jugadores || []).map((jugador) => jugador?.parcelas ?? []),
             pvs: (jugadores || []).map((jugador) => jugador?.puntosVictoria ?? 0),

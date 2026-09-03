@@ -21,7 +21,7 @@ const roasterCosts = {
 
 const infraestructuraConfig = {
     tamanoGrid: 3,
-    limiteLosetas: 2,
+    limiteLosetas: 4,
     bonoAdyacencia: 150,
     tipos: {
         CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 },
@@ -178,10 +178,30 @@ test('valida construccion de losetas por dinero, casilla libre y limite de loset
         false
     );
 
-    // Limite de 2 losetas alcanzado -> invalido aunque la casilla este libre
+    // Con 3 losetas construidas y limite 4, la 4a es valida
+    const grid3 = Array(9).fill(null);
+    grid3[0] = 'CAFETERIA';
+    grid3[1] = 'ALMACEN_AMPLIADO';
+    grid3[2] = 'CENTRO_PROCESAMIENTO';
+    const player3 = createPlayer({
+        dinero: 8000,
+        activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid: grid3 } }
+    });
+    assert.equal(
+        rules.validateAction(
+            'CONSTRUIR_LOSETA',
+            { tipo: 'CAFETERIA', casilla: 3 },
+            createContext({ players: [player3, createPlayer()] })
+        ),
+        true
+    );
+
+    // Limite de 4 losetas alcanzado -> invalido aunque la casilla este libre
     const gridLleno = Array(9).fill(null);
     gridLleno[0] = 'CAFETERIA';
     gridLleno[1] = 'ALMACEN_AMPLIADO';
+    gridLleno[2] = 'CENTRO_PROCESAMIENTO';
+    gridLleno[3] = 'CAFETERIA';
     const playerLleno = createPlayer({
         dinero: 8000,
         activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid: gridLleno } }
@@ -189,7 +209,7 @@ test('valida construccion de losetas por dinero, casilla libre y limite de loset
     assert.equal(
         rules.validateAction(
             'CONSTRUIR_LOSETA',
-            { tipo: 'CENTRO_PROCESAMIENTO', casilla: 2 },
+            { tipo: 'CENTRO_PROCESAMIENTO', casilla: 4 },
             createContext({ players: [playerLleno, createPlayer()] })
         ),
         false

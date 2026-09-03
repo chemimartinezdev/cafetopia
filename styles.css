@@ -1,16 +1,22 @@
 /* styles.css */
-html, body {
-    min-height: 800px;
+:root {
+    --gap: 16px;
+    --radio: 12px;
+    --j1: #e74c3c;
+    --j2: #3498db;
 }
 
-body { 
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+html {
+    font-size: 16px;
+}
+
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     margin: 0;
     padding: 20px;
     background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
     display: flex;
     flex-direction: column;
-    align-items: center;
     color: #2c3e50; /* Color de texto por defecto oscuro */
 }
 
@@ -22,33 +28,100 @@ h1 {
     text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
 }
 
-/* Estilos de la nueva estructura de columnas */
-.contenedor-principal {
-    flex: 1;
+/* ================================
+   LAYOUT: cockpit + cuerpo
+   ================================ */
+.app-shell {
     display: grid;
-    grid-template-columns: minmax(360px, 1.3fr) minmax(300px, 0.9fr) minmax(320px, 1.1fr);
-    grid-template-areas: "panel centro contratos";
-    gap: 20px;
-    max-width: 1600px;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: var(--gap);
+    max-width: 1800px;
     margin: 0 auto;
     width: 100%;
+    height: calc(100vh - 40px);
+    min-height: 0;
+    overflow: hidden;
+}
+
+.cockpit {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: var(--gap);
+    background: #fff;
+    border-radius: var(--radio);
+    padding: 10px 16px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.cockpit-ronda {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.cockpit-ronda .marca {
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    color: #7f8c8d;
+}
+
+.cockpit-ronda .ronda-display.compacta {
+    background: #f3f6fb;
+    border: 1px solid #dde3f0;
+    color: #2c3e50;
+}
+
+.cockpit-ronda .botones-ronda {
+    flex: 0 1 auto;
+}
+
+.cockpit-ronda #btn-iniciar-ronda,
+.cockpit-ronda #btn-pasar-turno {
+    padding: 8px 16px;
+    font-size: 0.95rem;
+    min-width: 0;
+}
+
+.cockpit-evento {
+    margin: 0;
+    padding: 8px 12px;
+    min-width: 0;
+}
+
+.cockpit-evento .evento-ronda-header {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.cuerpo {
+    display: grid;
+    grid-template-columns: minmax(420px, 1.15fr) minmax(360px, 1fr) minmax(300px, 0.85fr);
+    grid-template-areas: "jugador datos contratos";
+    gap: var(--gap);
+    min-height: 0;
+    overflow: hidden;
+}
+
+.columna-jugador {
+    grid-area: jugador;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
+    padding-right: 4px;
+    overflow-y: auto;
     min-height: 0;
 }
 
-.columna-juego {
-    grid-area: panel;
+.columna-datos {
+    grid-area: datos;
     display: flex;
     flex-direction: column;
-    gap: 20px;
-    padding-right: 4px;
+    gap: var(--gap);
     overflow-y: auto;
-}
-
-.columna-centro {
-    grid-area: centro;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
     min-height: 0;
 }
 
@@ -56,10 +129,330 @@ h1 {
     grid-area: contratos;
     background-color: #ffffff;
     padding: 15px;
-    border-radius: 12px;
-    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    border-radius: var(--radio);
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
     overflow-y: auto;
     min-height: 0;
+}
+
+/* ================================
+   SECCIONES COLAPSABLES
+   ================================ */
+.panel-seccion {
+    border: 1px solid #e6e6e6;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.panel-seccion > summary {
+    cursor: pointer;
+    padding: 10px 14px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #34495e;
+    list-style: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    user-select: none;
+}
+
+.panel-seccion > summary::-webkit-details-marker {
+    display: none;
+}
+
+.panel-seccion > summary::after {
+    content: '▸';
+    color: #95a5a6;
+    transition: transform 0.15s ease;
+}
+
+.panel-seccion[open] > summary::after {
+    transform: rotate(90deg);
+}
+
+.panel-seccion-cuerpo {
+    padding: 4px 14px 14px;
+}
+
+.panel-seccion--eventos {
+    background: #fdf6ec;
+}
+
+/* ================================
+   HEADER DE JUGADOR + STATS
+   ================================ */
+.jugador-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+        "nombre badge"
+        "pais   pais"
+        "stats  stats";
+    gap: 6px 10px;
+    align-items: center;
+    padding-bottom: 10px;
+    border-bottom: 3px solid #eee;
+    margin-bottom: 12px;
+}
+
+.jugador-header #jugador-nombre {
+    grid-area: nombre;
+    margin: 0;
+    font-size: 1.15rem;
+    border: none;
+    padding: 0;
+}
+
+.turno-badge {
+    grid-area: badge;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #27ae60;
+    color: #fff;
+    white-space: nowrap;
+}
+
+.jugador-header .jugador-pais {
+    grid-area: pais;
+    margin: 0;
+}
+
+.stats-barra {
+    grid-area: stats;
+    display: flex;
+    gap: 16px;
+    list-style: none;
+    margin: 0;
+    padding: 8px 0 0;
+    font-weight: 600;
+    font-size: 0.9rem;
+    flex-wrap: wrap;
+}
+
+.stats-barra span {
+    font-variant-numeric: tabular-nums;
+}
+
+.jugador-header.panel--j1 {
+    border-color: var(--j1);
+}
+
+.jugador-header.panel--j2 {
+    border-color: var(--j2);
+}
+
+.jugador-header.panel--j1 #jugador-nombre {
+    color: var(--j1);
+}
+
+.jugador-header.panel--j2 #jugador-nombre {
+    color: var(--j2);
+}
+
+.jugador-header.panel--j1 .turno-badge {
+    background: var(--j1);
+}
+
+.jugador-header.panel--j2 .turno-badge {
+    background: var(--j2);
+}
+
+.acciones-bloque h3 {
+    margin: 0 0 8px;
+}
+
+.btn-plantar-fila {
+    display: flex;
+    gap: 8px;
+}
+
+.btn-vender-fila {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.btn-vender-fila .btn-accion {
+    flex: 1;
+    min-width: 110px;
+    margin: 0;
+}
+
+/* ================================
+   TABLA COMPACTA DE INVENTARIO
+   ================================ */
+.inventarios-wrap {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+
+.tabla-inv {
+    border-collapse: collapse;
+    width: 100%;
+    table-layout: fixed;
+    font-size: 0.82rem;
+    background: #fff3cd;
+    border: 2px solid #ffc107;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.tabla-inv th:first-child,
+.tabla-inv td:first-child {
+    width: 34%;
+}
+
+.tabla-inv caption {
+    font-weight: 700;
+    text-align: left;
+    padding: 8px 10px 6px;
+    caption-side: top;
+}
+
+.tabla-inv th,
+.tabla-inv td {
+    padding: 5px 6px;
+    text-align: center;
+    border-bottom: 1px solid #f0e0a8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tabla-inv tbody tr:last-child th,
+.tabla-inv tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.tabla-inv thead th {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.2px;
+    color: #856404;
+}
+
+.tabla-inv thead th[title] {
+    cursor: help;
+}
+
+.tabla-inv tbody th {
+    text-align: left;
+    font-weight: 600;
+    color: #856404;
+}
+
+.tabla-inv td span {
+    font-variant-numeric: tabular-nums;
+    color: #333;
+    font-weight: 600;
+}
+
+.tabla-inv.jugador-1-inv caption {
+    color: var(--j1);
+}
+
+.tabla-inv.jugador-2-inv caption {
+    color: var(--j2);
+}
+
+.tabla-inv.jugador-1-inv.activo {
+    border-color: var(--j1);
+    box-shadow: 0 0 0 2px var(--j1);
+}
+
+.tabla-inv.jugador-2-inv.activo {
+    border-color: var(--j2);
+    box-shadow: 0 0 0 2px var(--j2);
+}
+
+.parcelas-wrap {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.parcelas-jugador h4 {
+    margin: 0 0 6px;
+    color: #0c5460;
+    font-size: 0.9rem;
+}
+
+.parcelas-vacio {
+    color: #999;
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+/* ================================
+   RESUMEN DE JUGADORES (cockpit)
+   ================================ */
+.cockpit-resumen {
+    display: flex;
+    gap: 12px;
+}
+
+.resumen-card {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-width: 190px;
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.resumen-card.j1.activo {
+    border: 2px solid var(--j1);
+    background: rgba(231, 76, 60, 0.08);
+}
+
+.resumen-card.j2.activo {
+    border: 2px solid var(--j2);
+    background: rgba(52, 152, 219, 0.08);
+}
+
+.resumen-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.resumen-inicial {
+    font-size: 0.72rem;
+    color: #7f8c8d;
+    font-weight: 600;
+}
+
+.resumen-pa {
+    font-weight: 700;
+    color: #27ae60;
+    white-space: nowrap;
+}
+
+.resumen-stats {
+    color: #555;
+    margin-top: 2px;
+}
+
+.resumen-bandera {
+    width: 22px;
+    height: 15px;
+    object-fit: cover;
+    border-radius: 2px;
+    vertical-align: middle;
+    border: 1px solid #ccc;
+}
+
+.resumen-pais {
+    display: block;
+    margin-top: 4px;
+    color: #6b7c93;
+    font-size: 0.95em;
 }
 
 .columna-contratos h2 {
@@ -69,39 +462,15 @@ h1 {
     padding-bottom: 10px;
 }
 
-.panel-inventario,
 .panel-log {
     background-color: #ffffff;
     border-radius: 12px;
     padding: 20px;
     box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-}
-
-.panel-inventario {
-    border: 3px solid #ddd;
-    transition: all 0.3s ease;
-    margin-bottom: 15px;
-}
-
-.panel-inventario.jugador-1-inv.activo {
-    border-color: #e74c3c;
-    box-shadow: 0 0 15px rgba(231, 76, 60, 0.3);
-}
-
-.panel-inventario.jugador-2-inv.activo {
-    border-color: #3498db;
-    box-shadow: 0 0 15px rgba(52, 152, 219, 0.3);
-}
-
-.panel-inventario.inactivo {
-    opacity: 0.65;
-}
-
-.panel-log {
     flex: 1;
     display: flex;
     flex-direction: column;
-    min-height: 260px;
+    min-height: 200px;
 }
 
 .panel-log h2 {
@@ -118,84 +487,28 @@ h1 {
 }
 
 /* Estilos de componentes */
-.tablero, #jugador-panel {
+#jugador-panel {
     background: white;
     border: none;
     border-radius: 12px;
-    padding: 20px;
-    margin-bottom: 20px;
+    padding: 18px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    color: #2c3e50; /* Color de texto por defecto oscuro */
-}
-
-/* .tablero {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-} */
-
-.tablero {
-    background-image: url("banner.jpg");
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    color: white;
-    position: relative;
-    overflow: hidden;
-}
-
-.tablero::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.25); /* Ajusta opacidad si quieres */
-    z-index: 0;
-}
-
-/* Para que el contenido quede por encima del overlay */
-.tablero > * {
-    position: relative;
-    z-index: 1;
-}
-
-
-.tablero h2 {
-    margin: 0 0 12px 0;
-}
-
-.tablero-encabezado {
+    color: #2c3e50;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 12px;
-    flex-wrap: wrap;
-}
-
-.tablero-encabezado .titulo {
-    font-size: 1.4em;
-    font-weight: 700;
-}
-
-.tablero-encabezado .marca {
-    margin-left: auto;
-    font-weight: 800;
-    letter-spacing: 0.5px;
 }
 
 .ronda-display {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 20px;
-    font-size: 1.2em;
+    gap: 8px;
+    font-size: 1em;
 }
 
 .ronda-display.compacta {
-    margin-bottom: 0;
-    background: rgba(255, 255, 255, 0.15);
-    padding: 6px 12px;
+    padding: 4px 10px;
     border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.35);
-    font-size: 1em;
 }
 
 .ronda-label {
@@ -204,13 +517,12 @@ h1 {
 }
 
 .ronda-numero {
-    background: rgba(255, 255, 255, 0.2);
-    padding: 8px 16px;
+    background: #eef3fb;
+    padding: 4px 12px;
     border-radius: 8px;
     font-weight: bold;
-    font-size: 1.3em;
-    border: 2px solid rgba(255, 255, 255, 0.3);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    font-size: 1.2em;
+    border: 2px solid #dde3f0;
 }
 
 .botones-ronda {
@@ -253,25 +565,239 @@ h1 {
     border: 1px solid #c9d8ec;
 }
 
+.btn-elegir-pais {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #c9d8ec;
+    background: #fff;
+    cursor: pointer;
+    font-size: 0.9em;
+    color: #2c3e50;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.btn-elegir-pais:hover {
+    border-color: #3498db;
+    box-shadow: 0 1px 6px rgba(52, 152, 219, 0.2);
+}
+
+.btn-elegir-pais-bandera {
+    display: inline-flex;
+    align-items: center;
+    font-size: 1.1em;
+}
+
+.btn-elegir-pais-bandera img {
+    width: 26px;
+    height: 18px;
+    object-fit: cover;
+    border-radius: 2px;
+    display: block;
+}
+
+.btn-elegir-pais-nombre {
+    flex: 1;
+    text-align: left;
+    font-weight: 600;
+}
+
+.btn-elegir-pais-cambiar {
+    font-size: 0.8em;
+    color: #7f8c8d;
+}
+
+/* ================================
+   MODAL DE SELECCIÓN DE PAÍS (banderas)
+   ================================ */
+
+.modal-pais-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(6px);
+    z-index: 160;
+    justify-content: center;
+    align-items: center;
+    animation: fadeIn 0.2s ease-out;
+}
+
+.modal-pais {
+    background-color: #fff;
+    width: 640px;
+    max-width: 92vw;
+    max-height: 92vh;
+    padding: 28px;
+    border-radius: 16px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+    animation: slideDown 0.25s ease-out;
+}
+
+.modal-pais h3 {
+    margin-top: 0;
+    color: #2c3e50;
+    border-bottom: 2px solid #3498db;
+    padding-bottom: 12px;
+}
+
+.modal-pais-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin: 18px 0;
+}
+
+.modal-pais-carta {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 12px 8px;
+    border: 2px solid #e0e6f0;
+    border-radius: 10px;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+
+.modal-pais-carta:hover {
+    border-color: #3498db;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(52, 152, 219, 0.25);
+}
+
+.modal-pais-carta.seleccionada {
+    border-color: #27ae60;
+    background: #eafaf1;
+}
+
+.modal-pais-carta.tomada {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.modal-pais-carta.tomada:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: #e0e6f0;
+}
+
+.modal-pais-bandera {
+    width: 72px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid #d0d7e2;
+}
+
+.modal-pais-nombre {
+    font-weight: 600;
+    font-size: 0.9em;
+    color: #2c3e50;
+}
+
+/* Panel de detalle fijo bajo la cuadricula: se actualiza en hover, nunca se
+   recorta ni tapa las banderas. */
+.modal-pais-detalle {
+    min-height: 96px;
+    background: #2c3e50;
+    color: #ecf0f1;
+    padding: 12px 16px;
+    border-radius: 10px;
+    margin-bottom: 16px;
+    font-size: 0.85em;
+    line-height: 1.45;
+}
+
+.modal-pais-detalle strong {
+    display: block;
+    margin-bottom: 4px;
+    color: #f1c40f;
+    font-size: 1.05em;
+}
+
+.modal-pais-detalle-bonus {
+    display: block;
+    color: #2ecc71;
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.modal-pais-detalle-lore {
+    display: block;
+}
+
+.modal-pais-detalle-tomada {
+    display: block;
+    margin-top: 6px;
+    color: #e67e22;
+    font-weight: 600;
+}
+
+.modal-pais-detalle-placeholder {
+    color: #95a5a6;
+    font-style: italic;
+}
+
+.modal-pais-acciones {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.modal-pais-aleatorio,
+.modal-pais-cerrar {
+    padding: 9px 16px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    font-size: 0.9em;
+    font-weight: 600;
+}
+
+.modal-pais-aleatorio {
+    background: #3498db;
+    color: #fff;
+}
+
+.modal-pais-cerrar {
+    background: #e0e6f0;
+    color: #2c3e50;
+}
+
 .jugador-pais {
     font-size: 0.9em;
     color: #6b7c93;
     margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
 }
 
-.jugador-stats { 
-    background-color: #f8f9fa;
-    border: 2px solid #e9ecef;
-    border-radius: 8px;
-    padding: 15px; 
-    margin-bottom: 20px;
+.jugador-pais-bandera {
+    width: 26px;
+    height: 18px;
+    object-fit: cover;
+    border-radius: 2px;
+    border: 1px solid #ccc;
+}
+
+.jugador-pais-bonus {
+    color: #27865a;
     font-weight: 600;
-    font-size: 1.1em;
-    color: #2c3e50; /* Color de texto oscuro */
 }
 
-.jugador-stats span {
-    color: #2c3e50; /* Asegurar que los números sean oscuros */
+.almacenamiento-info p {
+    margin: 5px 0;
+}
+
+.almacenamiento-info p.secundario {
+    font-size: 0.9em;
+    color: #7f8c8d;
 }
 
 .dinero-animando {
@@ -351,9 +877,9 @@ h1 {
 
 #jugador-panel h3 {
     color: #34495e;
-    margin-top: 20px;
+    margin-top: 0;
     margin-bottom: 10px;
-    font-size: 1.1em;
+    font-size: 1.05em;
 }
 
 /* Botones de acción */
@@ -662,32 +1188,75 @@ h1 {
 
 .panel-log::-webkit-scrollbar-track,
 .columna-contratos::-webkit-scrollbar-track,
-.columna-juego::-webkit-scrollbar-track {
+.columna-jugador::-webkit-scrollbar-track,
+.columna-datos::-webkit-scrollbar-track {
     background: #f1f1f1;
     border-radius: 10px;
 }
 
 .panel-log::-webkit-scrollbar-thumb,
 .columna-contratos::-webkit-scrollbar-thumb,
-.columna-juego::-webkit-scrollbar-thumb {
+.columna-jugador::-webkit-scrollbar-thumb,
+.columna-datos::-webkit-scrollbar-thumb {
     background: #888;
     border-radius: 10px;
 }
 
 .panel-log::-webkit-scrollbar-thumb:hover,
 .columna-contratos::-webkit-scrollbar-thumb:hover,
-.columna-juego::-webkit-scrollbar-thumb:hover {
+.columna-jugador::-webkit-scrollbar-thumb:hover,
+.columna-datos::-webkit-scrollbar-thumb:hover {
     background: #555;
 }
 
-/* Responsividad básica */
-@media (max-width: 1100px) {
-    .contenedor-principal {
+/* Responsividad */
+@media (max-width: 1199px) {
+    .cuerpo {
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "jugador datos"
+            "contratos contratos";
+    }
+
+    .cockpit {
         grid-template-columns: 1fr;
-        grid-template-areas: 
-            "panel"
-            "centro"
+    }
+
+    .cockpit-resumen {
+        flex-direction: column;
+    }
+
+    .inventarios-wrap,
+    .parcelas-wrap {
+        grid-template-columns: 1fr;
+    }
+
+    .columna-contratos {
+        max-height: 420px;
+    }
+}
+
+@media (max-width: 899px) {
+    .app-shell {
+        height: auto;
+    }
+
+    .cuerpo {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+            "jugador"
+            "datos"
             "contratos";
+    }
+
+    .columna-jugador,
+    .columna-datos,
+    .columna-contratos {
+        overflow: visible;
+    }
+
+    .columna-contratos {
+        max-height: none;
     }
 
     .panel-log {
@@ -1156,12 +1725,16 @@ h1 {
     border-radius: 8px;
     background: #f3f8ff;
     border: 1px solid #d6e4ff;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 4px 14px;
 }
 
 .mercado-panel h4 {
     margin: 0 0 6px 0;
     font-size: 0.95em;
     color: #2c3e50;
+    grid-column: 1 / -1;
 }
 
 .mercado-precios {

@@ -7,220 +7,279 @@
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="contenedor-principal">
-        <div class="columna-juego">
-            <div class="tablero">
-                <h2 class="tablero-encabezado">
-                    <span class="titulo">Estado del Juego</span>
-                    <span class="ronda-display compacta">
-                        <span class="ronda-label">Ronda</span>
-                        <span class="ronda-numero" id="ronda-actual">0</span>
-                    </span>
-                    <span class="marca">CAFETOPIA</span>
-                </h2>
-                <div id="seleccion-paises" class="seleccion-paises">
-                    <h3>Elige tablero de país</h3>
-                    <div class="seleccion-paises-fila">
-                        <label for="pais-jugador-1">Jugador 1</label>
-                        <select id="pais-jugador-1">
-                            <option value="ALEATORIO">Aleatorio</option>
-                            <option value="BRASIL">Brasil</option>
-                            <option value="VIETNAM">Vietnam</option>
-                            <option value="COLOMBIA">Colombia</option>
-                            <option value="INDONESIA">Indonesia</option>
-                            <option value="ETIOPIA">Etiopía</option>
-                            <option value="UGANDA">Uganda</option>
-                            <option value="INDIA">India</option>
-                            <option value="HONDURAS">Honduras</option>
-                        </select>
-                    </div>
-                    <div class="seleccion-paises-fila">
-                        <label for="pais-jugador-2">Jugador 2</label>
-                        <select id="pais-jugador-2">
-                            <option value="ALEATORIO">Aleatorio</option>
-                            <option value="BRASIL">Brasil</option>
-                            <option value="VIETNAM">Vietnam</option>
-                            <option value="COLOMBIA">Colombia</option>
-                            <option value="INDONESIA">Indonesia</option>
-                            <option value="ETIOPIA">Etiopía</option>
-                            <option value="UGANDA">Uganda</option>
-                            <option value="INDIA">India</option>
-                            <option value="HONDURAS">Honduras</option>
-                        </select>
-                    </div>
-                </div>
+    <div class="app-shell">
+        <div class="cockpit">
+            <div class="cockpit-ronda">
+                <span class="ronda-display compacta">
+                    <span class="ronda-label">Ronda</span>
+                    <span class="ronda-numero" id="ronda-actual">0</span>
+                </span>
                 <div class="botones-ronda">
                     <button id="btn-iniciar-ronda" onclick="iniciarRonda()">Empezar partida</button>
                     <button id="btn-pasar-turno" onclick="pasarTurno()">PASAR TURNO</button>
                 </div>
-                <div id="evento-ronda" class="evento-ronda">
-                    <div class="evento-ronda-header">
-                        <div class="evento-ronda-titulo" id="evento-ronda-titulo">Eventos de ronda</div>
-                        <div class="evento-ronda-detalle" id="evento-ronda-detalle">Sin evento activo</div>
-                    </div>
-                    <div class="eventos-tarjetas" id="eventos-tarjetas"></div>
+                <span class="marca">CAFETOPIA</span>
+            </div>
+
+            <div id="evento-ronda" class="evento-ronda cockpit-evento">
+                <div class="evento-ronda-header">
+                    <div class="evento-ronda-titulo" id="evento-ronda-titulo">Eventos de ronda</div>
+                    <div class="evento-ronda-detalle" id="evento-ronda-detalle">Sin evento activo</div>
                 </div>
             </div>
 
-            <div id="jugador-panel">
-                <h2 id="jugador-nombre">Panel de Jugador 1</h2>
-                <div id="jugador-pais" class="jugador-pais"></div>
-                <div class="jugador-stats">
-                    Dinero: <span id="dinero">5000</span>&euro; | PV: <span id="pv">0</span> | Contratos: <span id="contratos">0</span> | PA Restantes: <span id="pa-restantes">0</span>
-                </div>
-                <div id="indicador-turno" class="indicador-turno-activo" style="background: #27ae60; color: white; padding: 8px; border-radius: 4px; margin: 10px 0; text-align: center; font-weight: bold;">
-                    ⭐ ES TU TURNO ⭐
-                </div>
-                <div id="reputacion-track" class="reputacion-track"></div>
-                <h3>Infraestructura</h3>
-                <div id="infraestructura-grid" class="infraestructura-grid"></div>
-
-                <h3>1. Acciones de Cultivo (Coste 1 PA)</h3>
-                <button class="btn-accion btn-plantar" onclick="plantar('A')" title="Plantar Robusta (1 Ronda, 500€)">
-                    <img src="public/plantar.robusta.png" alt="Plantar Robusta">
-                </button>
-                <button class="btn-accion btn-plantar" onclick="plantar('B')" title="Plantar Arábica (2 Rondas, 1000€)">
-                    <img src="public/plantar.arabica.png" alt="Plantar Arábica">
-                </button>
-                <button class="btn-accion btn-plantar" onclick="plantar('E')" title="Plantar Geisha (4 Rondas, 3000€)">
-                    <img src="public/plantar.geisha.png" alt="Plantar Geisha">
-                </button>
-
-                <h3>2. Acciones de Venta (Grano Verde) (Coste 1 PA)</h3>
-                <button class="btn-accion" id="btn-vender-A" onclick="abrirModalVenta('A')" disabled>Vender Grano Verde Robusta</button>
-                <button class="btn-accion" id="btn-vender-B" onclick="abrirModalVenta('B')" disabled>Vender Grano Verde Ar&aacute;bica</button>
-                <button class="btn-accion" id="btn-vender-E" onclick="abrirModalVenta('E')" disabled>Vender Grano Verde Geisha</button>
-                <div class="mercado-panel">
-                    <h4>Mercado de emergencia</h4>
-                    <div class="mercado-track-grupo" data-variedad="A">
-                        <div class="mercado-track-etiqueta">Robusta: <span id="precio-mercado-A">--</span>&euro;</div>
-                        <div class="mercado-track" id="track-mercado-A"></div>
-                    </div>
-                    <div class="mercado-track-grupo" data-variedad="B">
-                        <div class="mercado-track-etiqueta">Ar&aacute;bica: <span id="precio-mercado-B">--</span>&euro;</div>
-                        <div class="mercado-track" id="track-mercado-B"></div>
-                    </div>
-                    <div class="mercado-track-grupo" data-variedad="E">
-                        <div class="mercado-track-etiqueta">Geisha: <span id="precio-mercado-E">--</span>&euro;</div>
-                        <div class="mercado-track" id="track-mercado-E"></div>
-                    </div>
-                </div>
-
-                <h3>3. Procesamiento de Caf&eacute; (Coste 1 PA)</h3>
-                <div class="tostadoras-grid">
-                    <div class="tostadora-card">
-                        <h4>Robusta</h4>
-                        <p class="tostadora-estado" id="tostadora-status-A">Sin m&aacute;quina</p>
-                        <div class="tostadora-botones">
-                            <button class="btn-accion btn-comprar" id="btn-comprar-tostadora-A" onclick="confirmarCompraTostadora('A')">
-                                Comprar Tostadora Robusta (1 PA)
-                            </button>
-                            <button class="btn-accion btn-tostadora" id="btn-usar-tostadora-A" onclick="abrirTostadora('A')" disabled>
-                                Tostar café Robusta
-                            </button>
-                        </div>
-                    </div>
-                    <div class="tostadora-card">
-                        <h4>Ar&aacute;bica</h4>
-                        <p class="tostadora-estado" id="tostadora-status-B">Sin m&aacute;quina</p>
-                        <div class="tostadora-botones">
-                            <button class="btn-accion btn-comprar" id="btn-comprar-tostadora-B" onclick="confirmarCompraTostadora('B')">
-                                Comprar Tostadora Ar&aacute;bica (1 PA)
-                            </button>
-                            <button class="btn-accion btn-tostadora" id="btn-usar-tostadora-B" onclick="abrirTostadora('B')" disabled>
-                                Tostar café Ar&aacute;bica
-                            </button>
-                        </div>
-                    </div>
-                    <div class="tostadora-card">
-                        <h4>Geisha</h4>
-                        <p class="tostadora-estado" id="tostadora-status-E">Sin m&aacute;quina</p>
-                        <div class="tostadora-botones">
-                            <button class="btn-accion btn-comprar" id="btn-comprar-tostadora-E" onclick="confirmarCompraTostadora('E')">
-                                Comprar Tostadora Geisha (1 PA)
-                            </button>
-                            <button class="btn-accion btn-tostadora" id="btn-usar-tostadora-E" onclick="abrirTostadora('E')" disabled>
-                                Tostar café Geisha
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <h3>4. Almacenamiento (Coste 1 PA)</h3>
-                <div class="almacenamiento-info" id="almacenamiento-info">
-                    <p style="margin: 5px 0;">
-                        📦 Capacidad: <span id="capacidad-actual">20</span>/<span id="capacidad-total">20</span> sacos
-                    </p>
-                    <p style="margin: 5px 0; font-size: 0.9em; color: #7f8c8d;">
-                        🏗️ Silos: <span id="silos-actuales">0</span> (+<span id="capacidad-silos">0</span> sacos)
-                    </p>
-                </div>
-                <button class="btn-accion" onclick="confirmarComprarSilo()" id="btn-comprar-silo">
-                    Construir Silo (2500€, 1 PA)
-                </button>
-            </div>
-        </div>
-
-        <div class="columna-centro">
-            <h3 style="margin: 0 0 15px 0; text-align: center; color: #2c3e50;">Inventarios de Jugadores</h3>
-
-            <!-- Panel Inventario Jugador 1 -->
-            <div class="panel-inventario jugador-1-inv">
-                <h3 style="color: #e74c3c; margin: 0 0 10px 0;">📦 Inventario de Chemi</h3>
-                <div class="inventario">
-                    <h4>Grano Verde</h4>
-                    Robusta Verde: <span id="inv-verde-A-1">0</span> sacos<br>
-                    Ar&aacute;bica Verde: <span id="inv-verde-B-1">0</span> sacos<br>
-                    Geisha Verde: <span id="inv-verde-E-1">0</span> sacos
-                    <h4>Caf&eacute; Procesado</h4>
-                    Robusta Premium: <span id="inv-tostado_artesanal-A-1">0</span> sacos<br>
-                    Robusta Comercial: <span id="inv-tostado_industrial-A-1">0</span> sacos<br>
-                    Ar&aacute;bica Premium: <span id="inv-tostado_artesanal-B-1">0</span> sacos<br>
-                    Ar&aacute;bica Comercial: <span id="inv-tostado_industrial-B-1">0</span> sacos<br>
-                    Geisha Premium: <span id="inv-tostado_artesanal-E-1">0</span> sacos<br>
-                    Geisha Comercial: <span id="inv-tostado_industrial-E-1">0</span> sacos
-                </div>
-                <div id="parcelas-listado-1">
-                    <h4>🌱 Parcelas en Crecimiento:</h4>
-                    <p style="color: #999;">No hay cultivos activos</p>
-                </div>
-            </div>
-
-            <!-- Panel Inventario Jugador 2 -->
-            <div class="panel-inventario jugador-2-inv">
-                <h3 style="color: #3498db; margin: 0 0 10px 0;">📦 Inventario de Pablo</h3>
-                <div class="inventario">
-                    <h4>Grano Verde</h4>
-                    Robusta Verde: <span id="inv-verde-A-2">0</span> sacos<br>
-                    Ar&aacute;bica Verde: <span id="inv-verde-B-2">0</span> sacos<br>
-                    Geisha Verde: <span id="inv-verde-E-2">0</span> sacos
-                    <h4>Caf&eacute; Procesado</h4>
-                    Robusta Premium: <span id="inv-tostado_artesanal-A-2">0</span> sacos<br>
-                    Robusta Comercial: <span id="inv-tostado_industrial-A-2">0</span> sacos<br>
-                    Ar&aacute;bica Premium: <span id="inv-tostado_artesanal-B-2">0</span> sacos<br>
-                    Ar&aacute;bica Comercial: <span id="inv-tostado_industrial-B-2">0</span> sacos<br>
-                    Geisha Premium: <span id="inv-tostado_artesanal-E-2">0</span> sacos<br>
-                    Geisha Comercial: <span id="inv-tostado_industrial-E-2">0</span> sacos
-                </div>
-                <div id="parcelas-listado-2">
-                    <h4>🌱 Parcelas en Crecimiento:</h4>
-                    <p style="color: #999;">No hay cultivos activos</p>
-                </div>
-            </div>
-            <div class="panel-log">
-                <h2>Registro de Partida</h2>
-                <div id="game-log"></div>
-            </div>
-        </div>
-
-        <div class="columna-contratos">
-            <h2>Estado de Jugadores</h2>
-            <div id="resumen-jugadores" style="margin-bottom: 20px;">
+            <div id="resumen-jugadores" class="cockpit-resumen">
                 <!-- Resumen de jugadores se genera dinámicamente -->
             </div>
+        </div>
 
-            <h2>Contratos</h2>
-            <div id="contratos-listado"></div>
+        <details class="panel-seccion panel-seccion--eventos" data-seccion="eventos" open>
+            <summary>Cartas de evento de la ronda</summary>
+            <div class="panel-seccion-cuerpo">
+                <div class="eventos-tarjetas" id="eventos-tarjetas"></div>
+            </div>
+        </details>
+
+        <div class="cuerpo">
+            <div class="columna-jugador">
+                <div id="seleccion-paises" class="seleccion-paises">
+                    <h3>Elige tablero de país</h3>
+                    <div class="seleccion-paises-fila">
+                        <label>Jugador 1</label>
+                        <button type="button" class="btn-elegir-pais" id="btn-elegir-pais-1" onclick="abrirModalPais(1)">
+                            <span class="btn-elegir-pais-bandera" id="btn-pais-bandera-1">🎲</span>
+                            <span class="btn-elegir-pais-nombre" id="btn-pais-nombre-1">Aleatorio</span>
+                            <span class="btn-elegir-pais-cambiar">elegir ▸</span>
+                        </button>
+                    </div>
+                    <div class="seleccion-paises-fila">
+                        <label>Jugador 2</label>
+                        <button type="button" class="btn-elegir-pais" id="btn-elegir-pais-2" onclick="abrirModalPais(2)">
+                            <span class="btn-elegir-pais-bandera" id="btn-pais-bandera-2">🎲</span>
+                            <span class="btn-elegir-pais-nombre" id="btn-pais-nombre-2">Aleatorio</span>
+                            <span class="btn-elegir-pais-cambiar">elegir ▸</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="jugador-panel">
+                    <div class="jugador-header">
+                        <h2 id="jugador-nombre">Panel de Jugador 1</h2>
+                        <span id="indicador-turno" class="turno-badge">Tu turno</span>
+                        <div id="jugador-pais" class="jugador-pais"></div>
+                        <ul class="stats-barra">
+                            <li>💰 <span id="dinero">5000</span>&euro;</li>
+                            <li>⭐ <span id="pv">0</span> PV</li>
+                            <li>⚡ <span id="pa-restantes">0</span> PA</li>
+                            <li>📄 <span id="contratos">0</span></li>
+                        </ul>
+                    </div>
+
+                    <div class="acciones-bloque">
+                        <h3>1. Acciones de Cultivo (Coste 1 PA)</h3>
+                        <div class="btn-plantar-fila">
+                            <button class="btn-accion btn-plantar" onclick="plantar('A')" title="Plantar Robusta (1 Ronda, 500€)">
+                                <img src="public/plantar.robusta.png" alt="Plantar Robusta">
+                            </button>
+                            <button class="btn-accion btn-plantar" onclick="plantar('B')" title="Plantar Arábica (2 Rondas, 1000€)">
+                                <img src="public/plantar.arabica.png" alt="Plantar Arábica">
+                            </button>
+                            <button class="btn-accion btn-plantar" onclick="plantar('E')" title="Plantar Geisha (4 Rondas, 3000€)">
+                                <img src="public/plantar.geisha.png" alt="Plantar Geisha">
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="acciones-bloque">
+                        <h3>2. Acciones de Venta (Grano Verde) (Coste 1 PA)</h3>
+                        <div class="btn-vender-fila">
+                            <button class="btn-accion" id="btn-vender-A" onclick="abrirModalVenta('A')" disabled>Vender Robusta</button>
+                            <button class="btn-accion" id="btn-vender-B" onclick="abrirModalVenta('B')" disabled>Vender Ar&aacute;bica</button>
+                            <button class="btn-accion" id="btn-vender-E" onclick="abrirModalVenta('E')" disabled>Vender Geisha</button>
+                        </div>
+                        <div class="mercado-panel">
+                            <h4>Mercado de emergencia</h4>
+                            <div class="mercado-track-grupo" data-variedad="A">
+                                <div class="mercado-track-etiqueta">Robusta: <span id="precio-mercado-A">--</span>&euro;</div>
+                                <div class="mercado-track" id="track-mercado-A"></div>
+                            </div>
+                            <div class="mercado-track-grupo" data-variedad="B">
+                                <div class="mercado-track-etiqueta">Ar&aacute;bica: <span id="precio-mercado-B">--</span>&euro;</div>
+                                <div class="mercado-track" id="track-mercado-B"></div>
+                            </div>
+                            <div class="mercado-track-grupo" data-variedad="E">
+                                <div class="mercado-track-etiqueta">Geisha: <span id="precio-mercado-E">--</span>&euro;</div>
+                                <div class="mercado-track" id="track-mercado-E"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <details class="panel-seccion" data-seccion="procesamiento">
+                        <summary>3. Procesamiento de Café (Coste 1 PA)</summary>
+                        <div class="panel-seccion-cuerpo">
+                            <div class="tostadoras-grid">
+                                <div class="tostadora-card">
+                                    <h4>Robusta</h4>
+                                    <p class="tostadora-estado" id="tostadora-status-A">Sin m&aacute;quina</p>
+                                    <div class="tostadora-botones">
+                                        <button class="btn-accion btn-comprar" id="btn-comprar-tostadora-A" onclick="confirmarCompraTostadora('A')">
+                                            Comprar Tostadora Robusta (1 PA)
+                                        </button>
+                                        <button class="btn-accion btn-tostadora" id="btn-usar-tostadora-A" onclick="abrirTostadora('A')" disabled>
+                                            Tostar café Robusta
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="tostadora-card">
+                                    <h4>Ar&aacute;bica</h4>
+                                    <p class="tostadora-estado" id="tostadora-status-B">Sin m&aacute;quina</p>
+                                    <div class="tostadora-botones">
+                                        <button class="btn-accion btn-comprar" id="btn-comprar-tostadora-B" onclick="confirmarCompraTostadora('B')">
+                                            Comprar Tostadora Ar&aacute;bica (1 PA)
+                                        </button>
+                                        <button class="btn-accion btn-tostadora" id="btn-usar-tostadora-B" onclick="abrirTostadora('B')" disabled>
+                                            Tostar café Ar&aacute;bica
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="tostadora-card">
+                                    <h4>Geisha</h4>
+                                    <p class="tostadora-estado" id="tostadora-status-E">Sin m&aacute;quina</p>
+                                    <div class="tostadora-botones">
+                                        <button class="btn-accion btn-comprar" id="btn-comprar-tostadora-E" onclick="confirmarCompraTostadora('E')">
+                                            Comprar Tostadora Geisha (1 PA)
+                                        </button>
+                                        <button class="btn-accion btn-tostadora" id="btn-usar-tostadora-E" onclick="abrirTostadora('E')" disabled>
+                                            Tostar café Geisha
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="panel-seccion" data-seccion="almacenamiento">
+                        <summary>4. Almacenamiento (Coste 1 PA)</summary>
+                        <div class="panel-seccion-cuerpo">
+                            <div class="almacenamiento-info" id="almacenamiento-info">
+                                <p>📦 Capacidad: <span id="capacidad-actual">20</span>/<span id="capacidad-total">20</span> sacos</p>
+                                <p class="secundario">🏗️ Silos: <span id="silos-actuales">0</span> (+<span id="capacidad-silos">0</span> sacos)</p>
+                            </div>
+                            <button class="btn-accion" onclick="confirmarComprarSilo()" id="btn-comprar-silo">
+                                Construir Silo (2500€, 1 PA)
+                            </button>
+                        </div>
+                    </details>
+
+                    <details class="panel-seccion" data-seccion="infraestructura">
+                        <summary>Infraestructura</summary>
+                        <div class="panel-seccion-cuerpo">
+                            <div id="infraestructura-grid" class="infraestructura-grid"></div>
+                        </div>
+                    </details>
+
+                    <details class="panel-seccion" data-seccion="reputacion" open>
+                        <summary>Reputación de clientes</summary>
+                        <div class="panel-seccion-cuerpo">
+                            <div id="reputacion-track" class="reputacion-track"></div>
+                        </div>
+                    </details>
+                </div>
+            </div>
+
+            <div class="columna-datos">
+                <div class="inventarios-wrap">
+                    <table class="tabla-inv jugador-1-inv" data-jugador="1">
+                        <caption id="inv-caption-1">Inventario J1</caption>
+                        <thead>
+                            <tr><th>Var.</th><th>Verde</th><th title="Café Premium (tostado artesanal)">Prem.</th><th title="Café Comercial (tostado industrial)">Com.</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th>Robusta</th>
+                                <td><span id="inv-verde-A-1">0</span></td>
+                                <td><span id="inv-tostado_artesanal-A-1">0</span></td>
+                                <td><span id="inv-tostado_industrial-A-1">0</span></td>
+                            </tr>
+                            <tr>
+                                <th>Ar&aacute;bica</th>
+                                <td><span id="inv-verde-B-1">0</span></td>
+                                <td><span id="inv-tostado_artesanal-B-1">0</span></td>
+                                <td><span id="inv-tostado_industrial-B-1">0</span></td>
+                            </tr>
+                            <tr>
+                                <th>Geisha</th>
+                                <td><span id="inv-verde-E-1">0</span></td>
+                                <td><span id="inv-tostado_artesanal-E-1">0</span></td>
+                                <td><span id="inv-tostado_industrial-E-1">0</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <table class="tabla-inv jugador-2-inv" data-jugador="2">
+                        <caption id="inv-caption-2">Inventario J2</caption>
+                        <thead>
+                            <tr><th>Var.</th><th>Verde</th><th title="Café Premium (tostado artesanal)">Prem.</th><th title="Café Comercial (tostado industrial)">Com.</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th>Robusta</th>
+                                <td><span id="inv-verde-A-2">0</span></td>
+                                <td><span id="inv-tostado_artesanal-A-2">0</span></td>
+                                <td><span id="inv-tostado_industrial-A-2">0</span></td>
+                            </tr>
+                            <tr>
+                                <th>Ar&aacute;bica</th>
+                                <td><span id="inv-verde-B-2">0</span></td>
+                                <td><span id="inv-tostado_artesanal-B-2">0</span></td>
+                                <td><span id="inv-tostado_industrial-B-2">0</span></td>
+                            </tr>
+                            <tr>
+                                <th>Geisha</th>
+                                <td><span id="inv-verde-E-2">0</span></td>
+                                <td><span id="inv-tostado_artesanal-E-2">0</span></td>
+                                <td><span id="inv-tostado_industrial-E-2">0</span></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <details class="panel-seccion" data-seccion="parcelas" open>
+                    <summary>🌱 Parcelas en crecimiento</summary>
+                    <div class="panel-seccion-cuerpo parcelas-wrap">
+                        <div id="parcelas-listado-1" class="parcelas-jugador">
+                            <h4>🌱 Parcelas en Crecimiento:</h4>
+                            <p class="parcelas-vacio">No hay cultivos activos</p>
+                        </div>
+                        <div id="parcelas-listado-2" class="parcelas-jugador">
+                            <h4>🌱 Parcelas en Crecimiento:</h4>
+                            <p class="parcelas-vacio">No hay cultivos activos</p>
+                        </div>
+                    </div>
+                </details>
+
+                <div class="panel-log">
+                    <h2>Registro de Partida</h2>
+                    <div id="game-log"></div>
+                </div>
+            </div>
+
+            <div class="columna-contratos">
+                <h2>Contratos</h2>
+                <div id="contratos-listado"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalPais" class="modal-pais-overlay" style="display: none;">
+        <div class="modal-pais">
+            <h3 id="modalPaisTitulo">Elige tablero de país — Jugador 1</h3>
+            <div class="modal-pais-grid" id="modalPaisGrid"></div>
+            <div class="modal-pais-detalle" id="modalPaisDetalle"></div>
+            <div class="modal-pais-acciones">
+                <button type="button" class="modal-pais-aleatorio" onclick="elegirPais('ALEATORIO')">🎲 Aleatorio</button>
+                <button type="button" class="modal-pais-cerrar" onclick="cerrarModalPais()">Cancelar</button>
+            </div>
         </div>
     </div>
 

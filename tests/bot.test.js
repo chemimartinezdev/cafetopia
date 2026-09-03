@@ -25,7 +25,7 @@ const ALMACENAMIENTO_CONFIG = {
 
 const INFRAESTRUCTURA_CONFIG = {
     tamanoGrid: 3,
-    limiteLosetas: 2,
+    limiteLosetas: 4,
     bonoAdyacencia: 150,
     tipos: {
         CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 },
@@ -41,6 +41,7 @@ function createPlayer(overrides = {}) {
             silos: 0,
             infraestructura: { grid: Array(9).fill(null) }
         },
+        mejoras: { variedades: {}, procesos: {}, roasterCosts: {}, infra: {}, eventos: {}, hechas: {}, blendDesbloqueado: false },
         almacenamiento: { capacidadBase: 20, capacidadTotal: 20 },
         contratosCompletados: 0,
         dinero: 5000,
@@ -152,7 +153,9 @@ test('generarAccionesLegales incluye CONSTRUIR_LOSETA en casillas vacías respet
 test('generarAccionesLegales excluye CONSTRUIR_LOSETA al llegar al límite de losetas', () => {
     const grid = Array(9).fill(null);
     grid[0] = 'CAFETERIA';
-    grid[8] = 'ALMACEN_AMPLIADO';
+    grid[2] = 'ALMACEN_AMPLIADO';
+    grid[6] = 'CENTRO_PROCESAMIENTO';
+    grid[8] = 'CAFETERIA';
     const player = createPlayer({
         dinero: 20000,
         activos: { tostadoras: { A: false, B: false, E: false }, silos: 0, infraestructura: { grid } }

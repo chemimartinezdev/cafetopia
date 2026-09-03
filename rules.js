@@ -180,16 +180,47 @@
         return costs[variety] || DEFAULT_ROASTER_COSTS[variety] || DEFAULT_ROASTER_COSTS.A;
     }
 
+    // Mejoras permanentes del jugador (investigadas en el Laboratorio / compradas en
+    // el Taller). Son la 2A fuente de overrides, SEPARADA del pais: el pais reemplaza
+    // el valor base, las mejoras SUMAN un delta encima (nunca compiten). Un jugador
+    // sin mejoras (campo ausente) usa la estructura vacia por defecto.
+    const MEJORAS_VACIAS = {
+        variedades: {}, procesos: {}, roasterCosts: {},
+        infra: {}, eventos: {}, hechas: {}, blendDesbloqueado: false
+    };
+
+    function getMejorasJugador(player) {
+        return player?.mejoras || MEJORAS_VACIAS;
+    }
+
+    // Suma los deltas de `deltas` (por campo) sobre `objetivo` (objeto ya fusionado
+    // base+pais), respetando un piso minimo por campo. No muta ni base ni pais: opera
+    // sobre la copia que ya devuelve el spread.
+    function aplicarDeltasVariedad(objetivo, deltas, pisos) {
+        if (!deltas) return objetivo;
+        Object.keys(deltas).forEach((campo) => {
+            const piso = pisos[campo] ?? 0;
+            const base = Number.isFinite(objetivo[campo]) ? objetivo[campo] : 0;
+            objetivo[campo] = Math.max(piso, base + deltas[campo]);
+        });
+        return objetivo;
+    }
+
     // Fusiona la tabla base de variedades/procesos/costes de tostadora con los
-    // overrides parciales del pais del jugador (jugador.paisConfig), sin mutar nunca
-    // la tabla base: cada campo no mencionado en el override conserva el valor base.
-    // Un jugador sin pais elegido (paisConfig null) usa la tabla base tal cual.
+    // overrides parciales del pais del jugador (jugador.paisConfig) y, encima, los
+    // deltas de las mejoras del jugador (jugador.mejoras). Nunca muta la tabla base:
+    // cada campo no mencionado conserva el valor base. Sin pais ni mejoras -> base tal cual.
+    const PISOS_VARIEDAD = { costePlantacion: 0, tiempoCrecimiento: 1, produccionSacos: 1, precioVentaEmergencia: 1, costeAlmacenamiento: 0 };
+    const PISOS_PROCESO = { costeProcesado: 0, loteEntrada: 1, loteSalida: 1, lotesMaximos: 1, paRequeridos: 1 };
+
     function getVariedadesJugador(player, baseVarieties) {
         const base = baseVarieties || {};
         const overrides = player?.paisConfig?.overridesVariedades || {};
+        const deltas = getMejorasJugador(player).variedades || {};
         const resultado = {};
         Object.keys(base).forEach((tipo) => {
-            resultado[tipo] = { ...base[tipo], ...(overrides[tipo] || {}) };
+            const fusion = { ...base[tipo], ...(overrides[tipo] || {}) };
+            resultado[tipo] = aplicarDeltasVariedad(fusion, deltas[tipo], PISOS_VARIEDAD);
         });
         return resultado;
     }
@@ -197,9 +228,11 @@
     function getProcesosJugador(player, baseProcesses) {
         const base = baseProcesses || {};
         const overrides = player?.paisConfig?.overridesProcesos || {};
+        const deltas = getMejorasJugador(player).procesos || {};
         const resultado = {};
         Object.keys(base).forEach((tipoProceso) => {
-            resultado[tipoProceso] = { ...base[tipoProceso], ...(overrides[tipoProceso] || {}) };
+            const fusion = { ...base[tipoProceso], ...(overrides[tipoProceso] || {}) };
+            resultado[tipoProceso] = aplicarDeltasVariedad(fusion, deltas[tipoProceso], PISOS_PROCESO);
         });
         return resultado;
     }
@@ -207,7 +240,13 @@
     function getCosteTostadorasJugador(player, baseRoasterCosts) {
         const base = baseRoasterCosts || DEFAULT_ROASTER_COSTS;
         const overrides = player?.paisConfig?.overridesCosteTostadoras || {};
-        return { ...base, ...overrides };
+        const deltas = getMejorasJugador(player).roasterCosts || {};
+        const resultado = { ...base, ...overrides };
+        Object.keys(deltas).forEach((tipo) => {
+            const valor = Number.isFinite(resultado[tipo]) ? resultado[tipo] : 0;
+            resultado[tipo] = Math.max(0, valor + deltas[tipo]);
+        });
+        return resultado;
     }
 
     // Numero de lotes completos de una receta que caben en el stock disponible,
@@ -446,6 +485,7 @@
         getRoasterCost,
         getRoundFactor,
         getRoasterMap,
+        getMejorasJugador,
         getVariedadesJugador,
         getProcesosJugador,
         getCosteTostadorasJugador,
