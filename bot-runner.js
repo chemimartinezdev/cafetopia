@@ -24,6 +24,10 @@
             mejorasInfraestructuraConfig: window.mejorasInfraestructuraConfig || {},
             isHost: !!window.gameNetwork?.isHost,
             marketPrices: window.gameState?.preciosMercado || {},
+            multVentaTostado: window.MULT_VENTA_TOSTADO || 1.3,
+            ventaGratisPorTurno: window.VENTA_GRATIS_POR_TURNO ?? 1,
+            prestamoConfig: window.prestamoConfig || { importe: 3000, devolucion: 3600 },
+            alquilerConfig: window.alquilerConfig || { tostadora: 250, cafeteria: 150 },
             nivel: botNivel,
             player,
             playerIndex: botPlayerIndex,
@@ -54,8 +58,12 @@
 
         ejecutando = true;
         try {
-            // Un turno puede encadenar varias acciones (cada una gasta 1 PA); seguimos
-            // jugando mientras el bot siga siendo el jugador activo y tenga PA.
+            // Un turno puede encadenar varias acciones. La mayoria gasta 1 PA; algunas
+            // son 0-PA (1a venta del turno, pedir prestamo) y no cambian de turno, asi
+            // que el bot debe usarlas MIENTRAS le queda PA (al gastar el ultimo PA, el
+            // turno pasa solo via gastarPAyCambiarTurno). Salvaguarda anti-bucle: como
+            // maximo 2 acciones 0-PA seguidas antes de forzar una accion con PA / pasar.
+            let gratisSeguidas = 0;
             while (
                 botActivo &&
                 window.gameState?.jugadorActual === botPlayerIndex &&
@@ -63,7 +71,18 @@
                 (window.jugadores?.[botPlayerIndex]?.paRestantes || 0) > 0
             ) {
                 const context = construirContext();
-                const candidata = window.bot?.decidirAccion(context);
+                let candidata = window.bot?.decidirAccion(context);
+
+                const esGratis = candidata && (
+                    candidata.actionType === 'PEDIR_PRESTAMO' ||
+                    (candidata.actionType === 'VENDER' && candidata.ventaGratis)
+                );
+                if (esGratis && gratisSeguidas >= 2) {
+                    // Ya ha hecho 2 acciones gratis seguidas: fuerza pasar turno para
+                    // no quedarse dando vueltas sin gastar PA.
+                    candidata = { actionType: 'PASAR_TURNO', actionData: {} };
+                }
+                gratisSeguidas = esGratis ? gratisSeguidas + 1 : 0;
 
                 if (!candidata) {
                     await ejecutarAccion({ actionType: 'PASAR_TURNO', actionData: {} });

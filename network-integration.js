@@ -314,6 +314,7 @@ async function executeActionLocally(actionType, actionData) {
 
             case 'VENDER':
                 window.tipoVentaActual = actionData.tipo;
+                window.categoriaVentaActual = actionData.categoria || 'verde';
                 if (typeof funciones.ejecutarVenta === 'function') {
                     const selectCantidad = document.getElementById('cantidadVenta');
                     if (selectCantidad) {
@@ -353,6 +354,10 @@ async function executeActionLocally(actionType, actionData) {
 
             case 'COMPRAR_SILO':
                 await funciones.comprarSilo?.();
+                return true;
+
+            case 'PEDIR_PRESTAMO':
+                await funciones.pedirPrestamo?.();
                 return true;
 
             case 'CONSTRUIR_LOSETA':

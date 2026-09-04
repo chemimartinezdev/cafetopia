@@ -43,18 +43,35 @@
     }
 
     function candidatasVender(context) {
-        const { player, varieties, gameState, marketPrices } = context;
-        return Object.keys(varieties).map((tipo) => {
-            const stock = player.inventario?.[getInventoryKey('verde', tipo)] || 0;
-            const precioUnitario = marketPrices?.[tipo] ?? 0;
-            return {
-                actionType: 'VENDER',
-                actionData: { tipo, cantidad: stock },
-                stock,
-                precioUnitario,
-                ingresoTotal: stock * precioUnitario
-            };
+        const { player, varieties, marketPrices, multVentaTostado } = context;
+        const ventaGratisPorTurno = Number.isFinite(context.ventaGratisPorTurno) ? context.ventaGratisPorTurno : 1;
+        const esGratis = (player.ventasGratisUsadas || 0) < ventaGratisPorTurno;
+        const cats = ['verde', 'tostado_artesanal', 'tostado_industrial'];
+        const out = [];
+        Object.keys(varieties).forEach((tipo) => {
+            cats.forEach((categoria) => {
+                if (tipo === 'M' && categoria !== 'verde') return;
+                const stock = player.inventario?.[getInventoryKey(categoria, tipo)] || 0;
+                const precioVerde = marketPrices?.[tipo] ?? 0;
+                const precioUnitario = rules.getPrecioVentaMercado
+                    ? rules.getPrecioVentaMercado(categoria, precioVerde, multVentaTostado)
+                    : (categoria === 'verde' ? precioVerde : Math.round(precioVerde * (multVentaTostado || 1.3)));
+                out.push({
+                    actionType: 'VENDER',
+                    actionData: { tipo, cantidad: stock, categoria },
+                    stock,
+                    precioUnitario,
+                    ingresoTotal: stock * precioUnitario,
+                    ventaGratis: esGratis   // la 1a venta del turno no cuesta PA
+                });
+            });
         });
+        return out;
+    }
+
+    function candidatasPedirPrestamo(context) {
+        if (context.player?.prestamoTomado) return [];
+        return [{ actionType: 'PEDIR_PRESTAMO', actionData: {} }];
     }
 
     function candidatasComprarTostadora(context) {
@@ -68,24 +85,30 @@
     }
 
     function candidatasProcesarCafe(context) {
-        const { player, varieties, processes } = context;
+        const { player, players, playerIndex, varieties, processes } = context;
         const procesosJugador = rules.getProcesosJugador(player, processes);
+        const tarifaAlquiler = Number.isFinite(context.alquilerConfig?.tostadora) ? context.alquilerConfig.tostadora : 0;
         const candidatas = [];
         Object.keys(varieties).forEach((tipoGrano) => {
             const stock = player.inventario?.[getInventoryKey('verde', tipoGrano)] || 0;
             if (stock <= 0) return;
+            // Si no tiene la tostadora propia pero un rival si, procesar sale mas caro
+            // (coste de procesado + tarifa de alquiler que cobra el dueño).
+            const propia = rules.hasRoaster(player, tipoGrano);
+            const alquila = !propia && rules.getRivalConInstalacion(players, playerIndex, 'tostadora', tipoGrano) !== -1;
             Object.keys(processes).forEach((tipoProceso) => {
                 const process = procesosJugador[tipoProceso];
                 if (process.esBlend) return; // el blend es una accion propia (MEZCLAR_BLEND), no PROCESAR_CAFE
                 const capacidad = rules.getProcessingCapacity(process, stock);
                 if (capacidad <= 0) return;
-                const coste = rules.getProcessingCost(process, capacidad);
+                const coste = rules.getProcessingCost(process, capacidad) + (alquila ? tarifaAlquiler : 0);
                 candidatas.push({
                     actionType: 'PROCESAR_CAFE',
                     actionData: { tipoGrano, tipoProceso, cantidad: capacidad },
                     process,
                     cantidad: capacidad,
-                    coste
+                    coste,
+                    alquilaTostadora: alquila
                 });
             });
         });
@@ -180,6 +203,7 @@
             ...candidatasProcesarCafe(context),
             ...candidatasCumplirContrato(context),
             ...candidatasComprarSilo(),
+            ...candidatasPedirPrestamo(context),
             ...candidatasConstruirLoseta(context),
             ...candidatasInvestigarVariedad(context),
             ...candidatasMejorarInfraestructura(context),
@@ -199,7 +223,9 @@
             players: context.players,
             processes: context.processes,
             roasterCosts: context.roasterCosts,
-            varieties: context.varieties
+            varieties: context.varieties,
+            ventaGratisPorTurno: context.ventaGratisPorTurno,
+            alquilerConfig: context.alquilerConfig
         };
 
         return todas.filter((candidata) =>
@@ -250,10 +276,26 @@
     // invierte en tostadoras/silos ni planifica mas de una accion por delante.
 
     function decidirMedio(accionesLegales, context) {
+        // Rescate: si va muy corto de caja y puede pedir el prestamo, lo hace antes que nada.
+        if (rules.getMoney(context.player) < 800) {
+            const prestamo = accionesLegales.find((a) => a.actionType === 'PEDIR_PRESTAMO');
+            if (prestamo) return prestamo;
+        }
+
+        // sept. 2026: gana quien mas dinero -> el bot valora el contrato por su pago,
+        // ya no por el prestigio (que dejo de decidir la partida).
         const contrato = accionesLegales
             .filter((a) => a.actionType === 'CUMPLIR_CONTRATO')
-            .sort((a, b) => (b.contrato.pago + b.contrato.prestigio * 200) - (a.contrato.pago + a.contrato.prestigio * 200))[0];
+            .sort((a, b) => b.contrato.pago - a.contrato.pago)[0];
         if (contrato) return contrato;
+
+        // Venta gratuita del turno con 0 PA: dinero limpio, se aprovecha ya.
+        if ((context.player.paRestantes ?? 0) < 1) {
+            const ventaGratis = accionesLegales
+                .filter((a) => a.actionType === 'VENDER' && a.ventaGratis && a.stock > 0)
+                .sort((a, b) => b.ingresoTotal - a.ingresoTotal)[0];
+            if (ventaGratis) return ventaGratis;
+        }
 
         const ventasRentables = accionesLegales
             .filter((a) => a.actionType === 'VENDER' && a.precioUnitario >= (context.varieties[a.actionData.tipo]?.precioVentaEmergencia ?? 0))
@@ -285,18 +327,31 @@
 
         switch (candidata.actionType) {
             case 'CUMPLIR_CONTRATO': {
-                const contrato = candidata.contrato;
-                return 100000 + contrato.pago + contrato.prestigio * 500;
+                // sept. 2026: los contratos siguen siendo la prioridad (base 100000)
+                // por su pago en €; el prestigio ya no cuenta (no decide la partida).
+                return 100000 + candidata.contrato.pago;
             }
 
             case 'PROCESAR_CAFE': {
+                if (rules.getMoney(player) - candidata.coste < 0) return -Infinity;
                 const margenEstimado = candidata.cantidad * 40 - candidata.coste;
                 return 4000 + margenEstimado;
             }
 
-            case 'VENDER':
+            case 'VENDER': {
                 if (candidata.stock <= 0) return -Infinity;
-                return candidata.ingresoTotal;
+                // La 1a venta del turno no cuesta PA: aprovecharla es "dinero gratis".
+                const bonoGratis = candidata.ventaGratis ? 3000 : 0;
+                return candidata.ingresoTotal + bonoGratis;
+            }
+
+            case 'PEDIR_PRESTAMO': {
+                // Rescate, no jugada: solo si va corto de caja. El interes (600€) se
+                // paga al final, asi que pedirlo "por si acaso" es perder dinero.
+                const cfg = context.prestamoConfig || { devolucion: 3600 };
+                if (rules.getMoney(player) >= 1500) return -Infinity;
+                return 90000 - (cfg.devolucion - (cfg.importe || 3000));
+            }
 
             case 'COMPRAR_TOSTADORA': {
                 const stockVerde = player.inventario?.[getInventoryKey('verde', candidata.actionData.tipo)] || 0;
@@ -362,10 +417,10 @@
 
         switch (candidata.actionType) {
             case 'CUMPLIR_CONTRATO': {
-                // Los contratos son la fuente mas fiable de dinero + PV: siempre
-                // se priorizan sobre cualquier otra accion disponible.
-                const contrato = candidata.contrato;
-                return 100000 + contrato.pago + contrato.prestigio * 500;
+                // Los contratos son la fuente mas fiable y grande de dinero: siempre
+                // se priorizan (base 100000). El prestigio ya no se puntua (sept. 2026:
+                // gana quien mas dinero, los PV son solo informativos).
+                return 100000 + candidata.contrato.pago;
             }
 
             case 'VENDER': {
@@ -375,13 +430,29 @@
                 // (para no perderlo por almacenamiento) o el precio unitario es bueno.
                 const capacidadTotal = player.almacenamiento?.capacidadTotal ?? 20;
                 const presionAlmacen = candidata.stock >= capacidadTotal * 0.6 ? 2000 : 0;
-                return candidata.ingresoTotal + presionAlmacen;
+                // La 1a venta del turno no cuesta PA: si no le queda PA, es dinero
+                // limpio que no compite con nada; si le queda, sigue siendo preferible.
+                const bonoGratis = candidata.ventaGratis
+                    ? ((player.paRestantes ?? 0) < 1 ? 50000 : 2500)
+                    : 0;
+                return candidata.ingresoTotal + presionAlmacen + bonoGratis;
+            }
+
+            case 'PEDIR_PRESTAMO': {
+                // Solo como rescate: si va corto de caja y hay algo caro que quiere
+                // hacer. El interes (600€) hace que pedirlo sin necesidad sea perder.
+                const cfg = context.prestamoConfig || { importe: 3000, devolucion: 3600 };
+                const dinero = rules.getMoney(player);
+                if (dinero >= 1500) return -Infinity;
+                const interes = (cfg.devolucion || 3600) - (cfg.importe || 3000);
+                return 95000 - interes + (dinero < 500 ? 2000 : 0);
             }
 
             case 'PROCESAR_CAFE': {
                 // Procesar convierte grano barato en café que vale mas en contratos;
                 // se valora por el margen aproximado (coste evitado de comprar tostado
                 // vs coste de procesado), preferido sobre vender grano verde crudo.
+                if (rules.getMoney(player) - candidata.coste < 0) return -Infinity;
                 const margenEstimado = candidata.cantidad * 40 - candidata.coste;
                 return 5000 + margenEstimado;
             }

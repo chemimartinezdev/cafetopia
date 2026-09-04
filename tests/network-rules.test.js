@@ -104,6 +104,22 @@ test('valida ventas usando las claves reales del inventario', () => {
 
     assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 2 }, context), true);
     assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 4 }, context), false);
+    // sin categoria -> se asume 'verde' (retrocompatible)
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 3 }, context), true);
+});
+
+test('valida venta de cafe tostado al mercado (categoria en actionData)', () => {
+    const player = createPlayer({ inventario: { tostado_artesanal_A: 4, tostado_industrial_B: 0, verde_A: 0 } });
+    const ctx = createContext({ players: [player, createPlayer()] });
+
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 4, categoria: 'tostado_artesanal' }, ctx), true);
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 5, categoria: 'tostado_artesanal' }, ctx), false);
+    // sin stock de industrial
+    assert.equal(rules.validateAction('VENDER', { tipo: 'B', cantidad: 1, categoria: 'tostado_industrial' }, ctx), false);
+    // el Blend no se tuesta
+    assert.equal(rules.validateAction('VENDER', { tipo: 'M', cantidad: 1, categoria: 'tostado_artesanal' }, ctx), false);
+    // categoria inexistente
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 1, categoria: 'basura' }, ctx), false);
 });
 
 test('valida tostadoras usando activos.tostadoras y costes reales', () => {
@@ -390,4 +406,51 @@ test('detecta si todos los jugadores terminaron la ronda', () => {
 test('construye la clave de inventario compartida', () => {
     assert.equal(rules.getInventoryKey('verde', 'A'), 'verde_A');
     assert.equal(rules.getInventoryKey('tostado_artesanal', 'E'), 'tostado_artesanal_E');
+});
+
+// ===================================
+// Oxigeno economico (recalibracion sept. 2026)
+// ===================================
+
+test('valida PEDIR_PRESTAMO: una vez si, dos veces no; no requiere PA', () => {
+    const player = createPlayer({ prestamoTomado: false, paRestantes: 0 });
+    const ctx = createContext({ players: [player, createPlayer()] });
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, ctx), true);
+
+    const yaTomado = createContext({ players: [createPlayer({ prestamoTomado: true }), createPlayer()] });
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, yaTomado), false);
+});
+
+test('valida venta gratuita con 0 PA (ventasGratisUsadas en el player)', () => {
+    const conStock = { inventario: { verde_A: 3, verde_B: 0, verde_E: 0 }, paRestantes: 0 };
+    const ctxGratis = createContext({
+        players: [createPlayer({ ...conStock, ventasGratisUsadas: 0 }), createPlayer()],
+        ventaGratisPorTurno: 1
+    });
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 3, categoria: 'verde' }, ctxGratis), true);
+
+    const ctxYaVendio = createContext({
+        players: [createPlayer({ ...conStock, ventasGratisUsadas: 1 }), createPlayer()],
+        ventaGratisPorTurno: 1
+    });
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 3, categoria: 'verde' }, ctxYaVendio), false);
+});
+
+test('valida PROCESAR_CAFE alquilando la tostadora del rival', () => {
+    const bot0 = createPlayer({ inventario: { verde_A: 10, verde_B: 0, verde_E: 0 } });
+    const rival = createPlayer({ activos: { tostadoras: { A: true, B: false, E: false } } });
+    const ctx = createContext({
+        players: [bot0, rival],
+        alquilerConfig: { tostadora: 250, cafeteria: 150 }
+    });
+    assert.equal(
+        rules.validateAction('PROCESAR_CAFE', { tipoGrano: 'A', tipoProceso: 'TOSTADO_ARTESANAL', cantidad: 10 }, ctx),
+        true
+    );
+    // sin rival con tostadora -> ilegal
+    const ctxSolo = createContext({ players: [bot0, createPlayer()] });
+    assert.equal(
+        rules.validateAction('PROCESAR_CAFE', { tipoGrano: 'A', tipoProceso: 'TOSTADO_ARTESANAL', cantidad: 10 }, ctxSolo),
+        false
+    );
 });

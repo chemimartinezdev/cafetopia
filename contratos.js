@@ -254,12 +254,22 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
 
   const tieneTostadora = jugador.activos.tostadoras && jugador.activos.tostadoras[tipoGrano];
 
+  // Alquiler forzoso (oxigeno economico): si no tienes la tostadora pero el rival si,
+  // puedes tostar pagando una tarifa fija por uso que cobra el dueño (no puede negarse).
+  let idxRivalTostadora = -1;
+  let tarifaAlquilerTostadora = 0;
   if (!tieneTostadora) {
-    await mostrarAlerta(
-      `Necesitas comprar la tostadora de ${variedades[tipoGrano].nombre} antes de procesar.`,
-      'info'
-    );
-    return false;
+    idxRivalTostadora = window.rules?.getRivalConInstalacion
+      ? window.rules.getRivalConInstalacion(jugadores, gameState.jugadorActual, 'tostadora', tipoGrano)
+      : -1;
+    if (idxRivalTostadora === -1) {
+      await mostrarAlerta(
+        `Necesitas comprar la tostadora de ${variedades[tipoGrano].nombre} antes de procesar (ni tú ni el rival la tenéis).`,
+        'info'
+      );
+      return false;
+    }
+    tarifaAlquilerTostadora = window.alquilerConfig?.tostadora || 0;
   }
 
   if (jugador.paRestantes < proceso.paRequeridos) {
@@ -313,7 +323,8 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   const descuentoCentro = tieneLoseta(jugador, 'CENTRO_PROCESAMIENTO')
     ? (window.rules.getInfraTipoConfig(jugador, 'CENTRO_PROCESAMIENTO', infraestructuraConfig.tipos.CENTRO_PROCESAMIENTO).descuentoProcesadoPorSaco || 0) * cantidad
     : 0;
-  const costeTotal = Math.max(0, (cantidad * proceso.costeProcesado) - descuentoCentro);
+  const costeProcesado = Math.max(0, (cantidad * proceso.costeProcesado) - descuentoCentro);
+  const costeTotal = costeProcesado + tarifaAlquilerTostadora;
 
   if (jugador.dinero < costeTotal) {
     await mostrarAlerta(`No tienes suficiente dinero. Necesitas ${costeTotal}€`, 'error');
@@ -322,6 +333,11 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
 
   jugador.dinero -= costeTotal;
   jugador.inventario[inventarioVerdeKey] -= cantidad;
+  if (idxRivalTostadora !== -1 && tarifaAlquilerTostadora > 0) {
+    jugadores[idxRivalTostadora].dinero += tarifaAlquilerTostadora;
+    addLog(`🔧 Alquilas la tostadora de ${jugadores[idxRivalTostadora].nombre}: le pagas ${tarifaAlquilerTostadora}€ por el uso.`, 'gasto');
+    addLog(`${jugadores[idxRivalTostadora].nombre} cobra ${tarifaAlquilerTostadora}€ por el uso de su tostadora de ${variedades[tipoGrano].nombre}.`, 'ganancia');
+  }
 
   // Produccion final: ratio de la receta + penalizacion del evento Huelga (mitigada
   // por la defensa del Taller). Antes usaba getProcessingOutput directo -> la Huelga

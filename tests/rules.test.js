@@ -97,7 +97,7 @@ test('getMarketTrackIndex devuelve la casilla mas cercana al precio real', () =>
 });
 
 test('getMarketTrackIndex es estable dentro del rango tipico de computeMarketPrice', () => {
-    const bases = { A: 60, B: 200, E: 400 };
+    const bases = { A: 60, B: 200, E: 300 };
     ['A', 'B', 'E'].forEach((variety) => {
         const indices = new Set();
         [0, 3, 5, 7, 9, 12, 20].forEach((stockTotal) => {
@@ -134,91 +134,64 @@ test('no baja de 1', () => {
     assert.equal(precio, 1);
 });
 
-test('finaliza por ronda si se cumple PV o contratos', () => {
-    const resultado = evaluateGameEnd({
-        round: 8,
-        maxRounds: 8,
-        targetPV: 20,
-        targetContracts: 8,
-        players: [
-            { puntosVictoria: 20, contratosCompletados: 0, dinero: 1000 },
-            { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
-        ]
-    });
-
-    assert.equal(resultado.finaliza, true);
-    assert.equal(resultado.motivo, 'ronda');
+test('evaluateGameEnd finaliza al alcanzar la ronda maxRounds', () => {
+    const players = [
+        { puntosVictoria: 20, contratosCompletados: 0, dinero: 1000 },
+        { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
+    ];
+    const r = evaluateGameEnd({ round: 8, maxRounds: 8, players });
+    assert.equal(r.finaliza, true);
+    assert.equal(r.motivo, 'ronda');
 });
 
-test('finaliza por doble condicion sin esperar a ronda', () => {
-    const resultado = evaluateGameEnd({
-        round: 3,
-        maxRounds: 8,
-        targetPV: 20,
-        targetContracts: 8,
-        players: [
-            { puntosVictoria: 20, contratosCompletados: 8, dinero: 1000 },
-            { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
-        ]
-    });
-
-    assert.equal(resultado.finaliza, true);
-    assert.equal(resultado.motivo, 'doble');
-    assert.equal(resultado.jugadorDobleIndex, 0);
+test('evaluateGameEnd NO finaliza antes de la ronda maxRounds (aunque haya PV/contratos altos)', () => {
+    const players = [
+        { puntosVictoria: 30, contratosCompletados: 9, dinero: 1000 },
+        { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
+    ];
+    assert.equal(evaluateGameEnd({ round: 5, maxRounds: 8, players }).finaliza, false);
 });
 
-test('no finaliza si no se cumplen condiciones', () => {
-    const resultado = evaluateGameEnd({
-        round: 3,
-        maxRounds: 8,
-        targetPV: 20,
-        targetContracts: 8,
-        players: [
-            { puntosVictoria: 10, contratosCompletados: 0, dinero: 1000 },
-            { puntosVictoria: 15, contratosCompletados: 2, dinero: 1000 }
-        ]
-    });
-
-    assert.equal(resultado.finaliza, false);
+test('evaluateGameEnd con maxRounds nulo nunca finaliza', () => {
+    assert.equal(evaluateGameEnd({ round: 20, maxRounds: null, players: [] }).finaliza, false);
 });
 
-test('con maxRounds nulo solo finaliza por doble condicion', () => {
-    const resultado = evaluateGameEnd({
-        round: 10,
-        maxRounds: null,
-        targetPV: 20,
-        targetContracts: 8,
-        players: [
-            { puntosVictoria: 20, contratosCompletados: 0, dinero: 1000 },
-            { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
-        ]
-    });
-
-    assert.equal(resultado.finaliza, false);
-});
-
-test('desempata por dinero y luego contratos', () => {
+test('determineWinner: gana el de mas dinero aunque tenga menos PV', () => {
     const ganador = determineWinner([
-        { nombre: 'A', puntosVictoria: 10, dinero: 2000, contratosCompletados: 1 },
-        { nombre: 'B', puntosVictoria: 10, dinero: 1500, contratosCompletados: 5 }
+        { nombre: 'A', puntosVictoria: 2, dinero: 5000, contratosCompletados: 1 },
+        { nombre: 'B', puntosVictoria: 30, dinero: 3000, contratosCompletados: 8 }
     ]);
-
     assert.equal(ganador.nombre, 'A');
 });
 
-test('desempata por contratos si PV y dinero empatan', () => {
+test('determineWinner: empate en dinero -> desempata por contratos', () => {
     const ganador = determineWinner([
-        { nombre: 'A', puntosVictoria: 10, dinero: 2000, contratosCompletados: 1 },
-        { nombre: 'B', puntosVictoria: 10, dinero: 2000, contratosCompletados: 5 }
+        { nombre: 'A', dinero: 4000, contratosCompletados: 2 },
+        { nombre: 'B', dinero: 4000, contratosCompletados: 6 }
     ]);
-
     assert.equal(ganador.nombre, 'B');
+});
+
+test('determineWinner: empate en dinero y contratos -> desempata por valor de inventario', () => {
+    const preciosMercado = { A: 100, B: 200, E: 300 };
+    const ganador = determineWinner([
+        { nombre: 'A', dinero: 4000, contratosCompletados: 3, inventario: { verde_A: 2 } },   // 200
+        { nombre: 'B', dinero: 4000, contratosCompletados: 3, inventario: { verde_E: 3 } }    // 900
+    ], preciosMercado);
+    assert.equal(ganador.nombre, 'B');
+});
+
+test('getPrecioVentaMercado: verde tal cual, tostado x multiplicador', () => {
+    assert.equal(rules.getPrecioVentaMercado('verde', 200, 1.3), 200);
+    assert.equal(rules.getPrecioVentaMercado('tostado_artesanal', 100, 1.3), 130);
+    assert.equal(rules.getPrecioVentaMercado('tostado_industrial', 200, 1.3), 260);
+    assert.equal(rules.getPrecioVentaMercado('verde', 0, 1.3), 1);  // piso 1
 });
 
 const BASE_VARIETIES = {
     A: { nombre: 'Robusta', costePlantacion: 500, tiempoCrecimiento: 1, produccionSacos: 5, precioVentaEmergencia: 60, costeAlmacenamiento: 20 },
     B: { nombre: 'Arábica', costePlantacion: 1000, tiempoCrecimiento: 2, produccionSacos: 3, precioVentaEmergencia: 200, costeAlmacenamiento: 30 },
-    E: { nombre: 'Geisha', costePlantacion: 3000, tiempoCrecimiento: 4, produccionSacos: 1, precioVentaEmergencia: 400, costeAlmacenamiento: 50 }
+    E: { nombre: 'Geisha', costePlantacion: 2000, tiempoCrecimiento: 3, produccionSacos: 2, precioVentaEmergencia: 300, costeAlmacenamiento: 40 }
 };
 
 const BASE_PROCESSES = {
@@ -584,4 +557,107 @@ test('validateAction PLANTAR usa el coste de plantacion del pais del jugador, no
         rules.validateAction('PLANTAR', { tipo: 'A' }, { ...context, players: [jugadorSinPais] }),
         false
     );
+});
+
+// ===================================
+// Oxigeno economico (recalibracion sept. 2026)
+// ===================================
+
+function ctxOxigeno(playerOverrides = {}, extra = {}) {
+    const player = {
+        paisConfig: null,
+        dinero: 6000,
+        paRestantes: 3,
+        prestamoTomado: false,
+        ventasGratisUsadas: 0,
+        activos: { tostadoras: { A: false, B: false, E: false }, infraestructura: { grid: Array(9).fill(null) } },
+        inventario: {},
+        ...playerOverrides
+    };
+    return {
+        players: [player, extra.rival || { activos: { tostadoras: {}, infraestructura: { grid: Array(9).fill(null) } }, inventario: {} }],
+        playerIndex: 0,
+        gameState: { partidaFinalizada: false },
+        varieties: BASE_VARIETIES,
+        processes: BASE_PROCESSES,
+        roasterCosts: BASE_ROASTER_COSTS,
+        contracts: [],
+        ventaGratisPorTurno: 1,
+        alquilerConfig: { tostadora: 250, cafeteria: 150 },
+        ...extra.context
+    };
+}
+
+test('validateAction PEDIR_PRESTAMO: legal si no se ha tomado, ilegal si ya', () => {
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, ctxOxigeno({ prestamoTomado: false })), true);
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, ctxOxigeno({ prestamoTomado: true })), false);
+});
+
+test('validateAction PEDIR_PRESTAMO no requiere PA', () => {
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, ctxOxigeno({ paRestantes: 0 })), true);
+});
+
+test('validateAction VENDER: legal con 0 PA si es la 1a venta del turno; ilegal la 2a', () => {
+    const conStock = { inventario: { verde_A: 5 }, paRestantes: 0 };
+    assert.equal(
+        rules.validateAction('VENDER', { tipo: 'A', categoria: 'verde', cantidad: 5 }, ctxOxigeno({ ...conStock, ventasGratisUsadas: 0 })),
+        true
+    );
+    assert.equal(
+        rules.validateAction('VENDER', { tipo: 'A', categoria: 'verde', cantidad: 5 }, ctxOxigeno({ ...conStock, ventasGratisUsadas: 1 })),
+        false
+    );
+});
+
+test('validateAction VENDER: con PA disponible cualquier venta es legal', () => {
+    const ctx = ctxOxigeno({ inventario: { verde_A: 5 }, paRestantes: 2, ventasGratisUsadas: 1 });
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', categoria: 'verde', cantidad: 5 }, ctx), true);
+});
+
+test('validateAction PROCESAR_CAFE: legal sin tostadora propia si el rival la tiene', () => {
+    const rival = { activos: { tostadoras: { A: true }, infraestructura: { grid: Array(9).fill(null) } }, inventario: {} };
+    const ctx = ctxOxigeno({ inventario: { verde_A: 10 } }, { rival });
+    // sin tostadora propia pero rival con ella -> legal (coste incluye tarifa)
+    assert.equal(rules.validateAction('PROCESAR_CAFE', { tipoGrano: 'A', tipoProceso: 'TOSTADO_ARTESANAL', cantidad: 10 }, ctx), true);
+    // pero si no llega el dinero (coste 10*35 + 250 = 600), rechaza
+    const ctxPobre = ctxOxigeno({ inventario: { verde_A: 10 }, dinero: 500 }, { rival });
+    assert.equal(rules.validateAction('PROCESAR_CAFE', { tipoGrano: 'A', tipoProceso: 'TOSTADO_ARTESANAL', cantidad: 10 }, ctxPobre), false);
+});
+
+test('validateAction PROCESAR_CAFE: ilegal si nadie tiene la tostadora', () => {
+    const ctx = ctxOxigeno({ inventario: { verde_A: 10 } });
+    assert.equal(rules.validateAction('PROCESAR_CAFE', { tipoGrano: 'A', tipoProceso: 'TOSTADO_ARTESANAL', cantidad: 10 }, ctx), false);
+});
+
+test('getRivalConInstalacion devuelve el indice del rival con la instalacion, o -1', () => {
+    const players = [
+        { activos: { tostadoras: {}, infraestructura: { grid: Array(9).fill(null) } } },
+        { activos: { tostadoras: { B: true }, infraestructura: { grid: ['CAFETERIA', null] } } }
+    ];
+    assert.equal(rules.getRivalConInstalacion(players, 0, 'tostadora', 'B'), 1);
+    assert.equal(rules.getRivalConInstalacion(players, 0, 'tostadora', 'A'), -1);
+    assert.equal(rules.getRivalConInstalacion(players, 0, 'cafeteria'), 1);
+    assert.equal(rules.getRivalConInstalacion(players, 1, 'cafeteria'), -1);  // no se alquila a si mismo
+});
+
+test('liquidarPrestamos resta la devolucion solo a quien lo tomo, una sola vez', () => {
+    const players = [
+        { dinero: 10000, prestamoTomado: true },
+        { dinero: 8000, prestamoTomado: false }
+    ];
+    rules.liquidarPrestamos(players, { importe: 3000, devolucion: 3600 });
+    assert.equal(players[0].dinero, 6400);
+    assert.equal(players[1].dinero, 8000);
+    // idempotente
+    rules.liquidarPrestamos(players, { importe: 3000, devolucion: 3600 });
+    assert.equal(players[0].dinero, 6400);
+});
+
+test('determineWinner sobre dinero neto: el prestamo puede dar la vuelta al resultado', () => {
+    const players = [
+        { nombre: 'A', dinero: 12000, contratosCompletados: 3, prestamoTomado: true },
+        { nombre: 'B', dinero: 9000, contratosCompletados: 3, prestamoTomado: false }
+    ];
+    rules.liquidarPrestamos(players, { importe: 3000, devolucion: 3600 });  // A -> 8400
+    assert.equal(rules.determineWinner(players, {}).nombre, 'B');
 });

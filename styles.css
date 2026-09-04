@@ -283,6 +283,42 @@ h1 {
     margin: 0;
 }
 
+.btn-finanzas-fila {
+    margin-top: 8px;
+}
+
+.btn-prestamo {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 0.85rem;
+    border: 1px solid var(--color-borde, #b7b7c9);
+    border-radius: 8px;
+    background: #f3efe4;
+    color: #5a4a2f;
+    cursor: pointer;
+}
+
+.btn-prestamo:hover:not(:disabled) {
+    background: #ece4d0;
+}
+
+.btn-prestamo:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.modal-fin-prestamo {
+    color: #b3541e;
+    font-size: 0.9rem;
+    margin-top: 2px;
+}
+
+.modal-venta-nota {
+    font-size: 0.8rem;
+    color: #6b6b6b;
+    margin: 2px 0 6px;
+}
+
 /* ================================
    TABLA COMPACTA DE INVENTARIO
    ================================ */

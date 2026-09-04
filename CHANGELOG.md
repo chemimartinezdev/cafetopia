@@ -1,5 +1,83 @@
 # Changelog
 
+## 2026-09-04 (sesion 1)
+
+### Resumen
+Dos tandas de recalibracion economica sobre las Fases B/C/D. Primero se arreglaron los
+contratos (Robusta tostado pagaba menos que producirlo, Geisha era una tarea titanica) y
+se cambio la condicion de victoria (fuera los 20 PV, gana quien mas dinero). Despues, al
+detectar que con solo 24 PA en toda la partida "o cumples contratos rapido o te vuela la
+pasta", se metieron varias palancas de oxigeno: venta y prestamo sin coste de PA, renta
+pasiva de la Cafeteria, y alquiler forzoso de las instalaciones del rival.
+
+### Tanda 1 -- Recalibracion de contratos + victoria por dinero
+Archivos: `game.js`, `rules.js`, `actions.js`, `bot.js`, `index.html`, `styles.css`,
+`network-integration.js`, `network-actions-wrapper.js`, `tests/*`
+
+- **Geisha jugable**: `costePlantacion 3000->2000`, `tiempoCrecimiento 4->3`,
+  `produccionSacos 1->2` (coste/saco 3000€ -> **1000€**, producir 5 = 3 plantaciones =
+  6000€, cerrable en 8 rondas). `precioVentaEmergencia 400->300`, `costeAlmacenamiento
+  50->40`. Tramos de oferta de Geisha `[2,4,6]->[3,6,9]` (fuente unica
+  `OFFER_TRAMOS_POR_VARIEDAD` en `rules.js`, mas la copia de `actions.js`), track de
+  mercado recalculado.
+- **Regla de pago de contratos documentada** (`game.js`): `pago = coste_saco(grano,tipo)
+  * cantidad * 2 + 300 * PV`, en multiplos de 50. Tabla de los 12 contratos reescrita:
+  "Cafeteria Premium - Robusta" 350€ -> **1600€**, "Mercado Local - Geisha" 5500€ ->
+  **10600€**, maximo 30000€ (antes 43700€). Invariantes: Geisha>Arabica>Robusta,
+  tostado>verde, mas cantidad = mas pago, margen (pago-coste) >= 0.
+- **Victoria por dinero**: `evaluateGameEnd` reescrito -> la partida acaba **siempre al
+  acabar la ronda 8** (fuera `objetivoPV: 20` y la "victoria doble" instantanea).
+  `determineWinner`: dinero -> contratos cumplidos -> valor de liquidacion de inventario
+  (`getInventoryValue`, nuevo). Los PV siguen visibles como "prestigio" pero son solo
+  informativos. Modal de fin con el dinero destacado. El bot deja de puntuar el prestigio
+  al decidir contratos.
+- **Venta de cafe tostado al mercado**: `getPrecioVentaMercado` (nuevo, `rules.js`) ->
+  verde al precio de mercado tal cual, tostado a `verde * MULT_VENTA_TOSTADO (1.3)` (red
+  de seguridad, siempre peor que un contrato). `validateAction VENDER` acepta `categoria`
+  (retrocompatible, default 'verde'). Modal de venta con `<select>` Verde/Premium/Comercial.
+  El bono de Cafeteria y el de pais aplican **solo al verde**.
+- **Bonos de reputacion recalibrados** (`reputacionConfig.bonoPorCategoria`): 450/2750/4900
+  -> **900/4100/6650€** (media de los pagos nuevos por categoria sin contar Geisha).
+
+### Tanda 2 -- Oxigeno economico
+Archivos: `game.js`, `rules.js`, `actions.js`, `contratos.js`, `bot.js`, `bot-runner.js`,
+`index.html`, `styles.css`, `sync.js`, `network-integration.js`,
+`network-actions-wrapper.js`, `tests/economia.test.js` (+resto de `tests/*`)
+
+- **Dinero inicial 5000€ -> 6000€** (colchon de arranque).
+- **1a venta al mercado del turno GRATIS (0 PA)**: `VENTA_GRATIS_POR_TURNO = 1` en
+  `game.js`, contador `jugador.ventasGratisUsadas` (reset en `cambiarTurno` /
+  `iniciarRonda`). Liquidar inventario deja de competir con producir. Patron nuevo: la
+  accion 0-PA **no** llama `gastarPAyCambiarTurno` -> el jugador sigue en su turno.
+  `validateAction` exceptua esta venta del guard de PA (como `INICIAR_RONDA`).
+- **Prestamo de emergencia**: `prestamoConfig = { importe: 3000, devolucion: 3600 }`.
+  Accion `PEDIR_PRESTAMO` (0 PA, una vez por partida): +3000€ ya, -3600€ (interes 20%) al
+  final de la ronda 8 **antes** de decidir ganador (`rules.liquidarPrestamos`, llamado en
+  `finalizarPartida`; idempotente via `jugador.prestamoLiquidado`). Boton
+  `#btn-pedir-prestamo` en el panel de jugador. `prestamoTomado` entra en el checksum de
+  `sync.js`.
+- **Renta pasiva de la Cafeteria**: `infraestructuraConfig.tipos.CAFETERIA.rentaPorRonda =
+  500`. `cobrarRentaCafeteria(jugador)` en `iniciarRonda` (rondas >=2, como la tarifa de
+  almacen) -> +500€/ronda automaticos, amortiza los 8000€ en ~4 rondas. La mejora
+  `cafeteria_plus` del Taller NO dobla la renta.
+- **Alquiler forzoso de instalaciones del rival** (`alquilerConfig = { tostadora: 250,
+  cafeteria: 150 }`): sin negociacion, el dueño no puede negarse ni fijar precio.
+  - *Tostadora*: si no tienes la de una variedad pero el rival si, `PROCESAR_CAFE` es
+    legal pagando la tarifa fija, que va integra al dueño (`procesarCafe` en
+    `contratos.js`, `validateAction PROCESAR_CAFE` en `rules.js`).
+  - *Cafeteria*: al vender **verde** sin Cafeteria propia pero con el rival teniendola,
+    cobras el bono base por saco (15€) y le pagas 150€ de tarifa (`ejecutarVenta`).
+  - Helper `rules.getRivalConInstalacion(players, playerIndex, instalacion, variety)`.
+- **Bot** (`bot.js` + `bot-runner.js`): `candidatasPedirPrestamo` (solo si no lo ha
+  tomado); `candidatasVender` marca `ventaGratis`; `candidatasProcesarCafe` genera
+  candidatas con la tostadora del rival (coste + tarifa). Scoring: el bot solo pide
+  prestamo si va corto de caja (<1500€), y prioriza la venta gratis con 0 PA. El bucle de
+  `bot-runner` gestiona las acciones 0-PA con salvaguarda anti-bucle (max 2 seguidas).
+- **Tests**: `tests/economia.test.js` +4 (interes del prestamo, amortizacion de la renta,
+  suma cero del alquiler). `rules.test.js` +9, `network-rules.test.js` +3, `bot.test.js`
+  +5, `run-tests.js` +3, `e2e/game.spec.js` +7 (prestamo, venta gratis, renta, alquiler,
+  liquidacion al final de la ronda 8). Total: 128 unit + 18 run-tests + 13 E2E en verde.
+
 ## 2026-09-03 (sesion 2)
 
 ### Resumen

@@ -12,6 +12,9 @@ function obtenerJugadorActual() {
 // Pasar al siguiente jugador
 function cambiarTurno() {
     gameState.jugadorActual = (gameState.jugadorActual + 1) % jugadores.length;
+    // La venta gratuita (VENTA_GRATIS_POR_TURNO) es por turno: al empezar el suyo, el
+    // jugador que entra recupera su venta sin coste de PA.
+    jugadores[gameState.jugadorActual].ventasGratisUsadas = 0;
     addLog(`--- Turno de ${jugadores[gameState.jugadorActual].nombre} ---`, 'info');
     actualizarIU();
 
@@ -67,72 +70,67 @@ function evaluarFinDePartida() {
         const resultado = window.rules.evaluateGameEnd({
             round: gameState.rondaActual,
             maxRounds: gameState.maxRondas,
-            targetPV: gameState.objetivoPV,
-            targetContracts: gameState.objetivoContratos,
             players: jugadores
         });
-        if (!resultado?.finaliza) {
-            return { finaliza: false };
-        }
-        const jugadorDoble = resultado.jugadorDobleIndex !== null
-            ? jugadores[resultado.jugadorDobleIndex]
-            : null;
-        return {
-            finaliza: true,
-            motivo: resultado.motivo,
-            jugadorDoble
-        };
+        return resultado?.finaliza ? { finaliza: true, motivo: resultado.motivo } : { finaliza: false };
     }
 
+    // Fallback: la partida termina al acabar la ronda maxRondas.
     const maxRondas = Number.isFinite(gameState.maxRondas) ? gameState.maxRondas : null;
-    const objetivoPV = Number.isFinite(gameState.objetivoPV) ? gameState.objetivoPV : 0;
-    const objetivoContratos = Number.isFinite(gameState.objetivoContratos) ? gameState.objetivoContratos : 0;
-
-    const jugadoresConContratos = jugadores.filter(j => (j.contratosCompletados || 0) >= objetivoContratos);
-    const jugadoresConPV = jugadores.filter(j => j.puntosVictoria >= objetivoPV);
-
-    const condicionRonda = maxRondas && gameState.rondaActual >= maxRondas &&
-        (jugadoresConContratos.length > 0 || jugadoresConPV.length > 0);
-
-    const jugadorDoble = jugadores.find(
-        j => (j.contratosCompletados || 0) >= objetivoContratos && j.puntosVictoria >= objetivoPV
-    );
-
-    if (!condicionRonda && !jugadorDoble) {
-        return { finaliza: false };
+    if (maxRondas && gameState.rondaActual >= maxRondas) {
+        return { finaliza: true, motivo: 'ronda' };
     }
-
-    return {
-        finaliza: true,
-        motivo: jugadorDoble ? 'doble' : 'ronda',
-        jugadorDoble: jugadorDoble || null
-    };
+    return { finaliza: false };
 }
 
 function determinarGanador() {
     if (window.rules?.determineWinner) {
-        return window.rules.determineWinner(jugadores);
+        return window.rules.determineWinner(jugadores, gameState.preciosMercado);
     }
+    // Fallback: dinero -> contratos -> valor de inventario.
+    const valorInv = (j) => Object.keys(j.inventario || {}).reduce((t, k) => {
+        const s = j.inventario[k] || 0;
+        return s > 0 ? t + s * ((gameState.preciosMercado || {})[k.split('_').pop()] || 0) : t;
+    }, 0);
     return jugadores.reduce((mejor, actual) => {
         if (!mejor) return actual;
-        if (actual.puntosVictoria > mejor.puntosVictoria) return actual;
-        if (actual.puntosVictoria < mejor.puntosVictoria) return mejor;
         if (actual.dinero > mejor.dinero) return actual;
         if (actual.dinero < mejor.dinero) return mejor;
         if ((actual.contratosCompletados || 0) > (mejor.contratosCompletados || 0)) return actual;
+        if ((actual.contratosCompletados || 0) < (mejor.contratosCompletados || 0)) return mejor;
+        if (valorInv(actual) > valorInv(mejor)) return actual;
         return mejor;
     }, null);
+}
+
+// Descuenta la devolucion del prestamo a quien lo tomo. Idempotente: rules.liquidarPrestamos
+// marca jugador.prestamoLiquidado, y el fallback comprueba ese flag.
+function liquidarPrestamosPartida() {
+    const cfg = window.prestamoConfig || { devolucion: 3600 };
+    if (window.rules?.liquidarPrestamos) {
+        window.rules.liquidarPrestamos(jugadores, cfg);
+        return;
+    }
+    jugadores.forEach((j) => {
+        if (j.prestamoTomado && !j.prestamoLiquidado) {
+            j.dinero -= cfg.devolucion || 0;
+            j.prestamoLiquidado = true;
+        }
+    });
 }
 
 async function finalizarPartida(detalle) {
     if (gameState.partidaFinalizada) return;
     gameState.partidaFinalizada = true;
 
+    // Liquidacion de prestamos ANTES de decidir ganador: quien tomo su prestamo unico
+    // devuelve prestamoConfig.devolucion. Se hace una sola vez (flag prestamoLiquidado
+    // por jugador dentro de rules.liquidarPrestamos).
+    liquidarPrestamosPartida();
+
     const ganador = determinarGanador();
 
-    const motivoTexto = detalle?.motivo === 'doble'
-        ? 'Se cumplio la condicion doble (contratos + PV).'
-        : 'Se cumplio la condicion por ronda.';
+    const motivoTexto = `Fin de la ronda ${gameState.maxRondas}. Gana quien mas dinero tiene.`;
 
     addLog(`🏁 Fin de partida. ${motivoTexto}`, 'alerta');
 
@@ -166,12 +164,16 @@ function mostrarModalFinPartida(detalle) {
     const ganador = detalle.ganador;
     const html = jugadores.map((j) => {
         const esGanador = ganador && j.nombre === ganador.nombre;
+        const lineaPrestamo = j.prestamoTomado
+            ? `<div class="modal-fin-prestamo">💳 −${(window.prestamoConfig?.devolucion || 3600)}€ (préstamo)</div>`
+            : '';
         return `
             <div class="modal-fin-jugador ${esGanador ? 'ganador' : ''}">
                 <h4>${esGanador ? '🏆 ' : ''}${j.nombre}</h4>
-                <div>PV: ${j.puntosVictoria}</div>
-                <div>Contratos: ${j.contratosCompletados || 0}</div>
-                <div>Dinero: ${j.dinero.toFixed(0)}€</div>
+                <div class="modal-fin-dinero">💰 ${j.dinero.toFixed(0)}€</div>
+                <div>📄 ${j.contratosCompletados || 0} contratos</div>
+                <div class="modal-fin-prestigio">⭐ ${j.puntosVictoria} prestigio</div>
+                ${lineaPrestamo}
             </div>
         `;
     }).join('');
@@ -297,7 +299,7 @@ function obtenerFactorOferta(tipoGrano, stockTotal) {
     const tramos = {
         A: [4, 8, 14],
         B: [3, 6, 10],
-        E: [2, 4, 6]
+        E: [3, 6, 9]   // debe coincidir con OFFER_TRAMOS_POR_VARIEDAD en rules.js
     };
     const [bajo, medio, alto] = tramos[tipoGrano] || [4, 8, 12];
 
@@ -665,44 +667,31 @@ function actualizarIU() {
         }
     }
 
-    const stockA = jugador.inventario['verde_A'];
-    const btnVenderA = document.getElementById('btn-vender-A');
-    
-    if (btnVenderA) {
-        if (stockA > 0 && paRestantes > 0) {
-            btnVenderA.removeAttribute('disabled');
+    // Botones de venta: habilitados si hay algo vendible (verde o tostado) de esa
+    // variedad. El modal deja elegir la categoria concreta. Siguen activos con 0 PA
+    // mientras quede la venta gratuita del turno (VENTA_GRATIS_POR_TURNO).
+    const ventaGratisPorTurno = window.VENTA_GRATIS_POR_TURNO ?? 1;
+    const puedeVender = paRestantes > 0 || (jugador.ventasGratisUsadas || 0) < ventaGratisPorTurno;
+    ['A', 'B', 'E', 'M'].forEach((g) => {
+        const btn = document.getElementById(`btn-vender-${g}`);
+        if (!btn) return;
+        if (stockVendibleTotal(jugador, g) > 0 && puedeVender) {
+            btn.removeAttribute('disabled');
         } else {
-            btnVenderA.setAttribute('disabled', 'disabled');
+            btn.setAttribute('disabled', 'disabled');
         }
-    }
+    });
 
-    const stockB = jugador.inventario["verde_B"];
-    const btnVenderB = document.getElementById("btn-vender-B");
-    if (btnVenderB) {
-        if (stockB > 0 && paRestantes > 0) {
-            btnVenderB.removeAttribute("disabled");
+    // Botón de préstamo de emergencia: 0 PA, una vez por partida.
+    const btnPrestamo = document.getElementById('btn-pedir-prestamo');
+    if (btnPrestamo) {
+        if (jugador.prestamoTomado) {
+            btnPrestamo.textContent = 'Préstamo ya solicitado';
+            btnPrestamo.setAttribute('disabled', 'disabled');
         } else {
-            btnVenderB.setAttribute("disabled", "disabled");
-        }
-    }
-
-    const stockE = jugador.inventario["verde_E"];
-    const btnVenderE = document.getElementById("btn-vender-E");
-    if (btnVenderE) {
-        if (stockE > 0 && paRestantes > 0) {
-            btnVenderE.removeAttribute("disabled");
-        } else {
-            btnVenderE.setAttribute("disabled", "disabled");
-        }
-    }
-
-    const stockM = jugador.inventario["verde_M"];
-    const btnVenderM = document.getElementById("btn-vender-M");
-    if (btnVenderM) {
-        if (stockM > 0 && paRestantes > 0) {
-            btnVenderM.removeAttribute("disabled");
-        } else {
-            btnVenderM.setAttribute("disabled", "disabled");
+            const cfg = window.prestamoConfig || { importe: 3000, devolucion: 3600 };
+            btnPrestamo.textContent = `Pedir préstamo (+${cfg.importe}€, −${cfg.devolucion}€ al final)`;
+            btnPrestamo.removeAttribute('disabled');
         }
     }
 
@@ -823,7 +812,7 @@ function actualizarResumenJugadores() {
                     <strong>${j.nombre}${esInicial ? ' <span class="resumen-inicial">inicial</span>' : ''}</strong>
                     <span class="resumen-pa">${j.paRestantes} PA</span>
                 </div>
-                <div class="resumen-stats">💰 ${j.dinero.toFixed(0)}€ · ⭐ ${j.puntosVictoria} · 📄 ${j.contratosCompletados || 0}</div>
+                <div class="resumen-stats"><strong>💰 ${j.dinero.toFixed(0)}€</strong> · 📄 ${j.contratosCompletados || 0} · ⭐ ${j.puntosVictoria}</div>
                 ${pais}
             </div>`;
     }).join('');
@@ -1103,7 +1092,9 @@ async function iniciarRonda() {
     // Dar PA a todos los jugadores y aplicar mantenimiento
     jugadores.forEach(jugador => {
         jugador.paRestantes = 3 + bonusPA;
+        jugador.ventasGratisUsadas = 0;   // reset de la venta gratuita del turno
         pagarMantenimiento(jugador);
+        cobrarRentaCafeteria(jugador);
         avanzarCultivos(jugador);
     });
 
@@ -1113,6 +1104,18 @@ async function iniciarRonda() {
     actualizarIU();
 
     await avanzarContratos();
+}
+
+// Renta pasiva de la Cafetería Propia (oxigeno economico): +rentaPorRonda€ automaticos
+// al iniciar cada ronda >=2 si el jugador tiene la loseta. No en la ronda 1 (coherente
+// con que la tarifa de almacen tampoco se cobra la ronda 1). La mejora cafeteria_plus
+// del Taller NO dobla la renta (solo el bono por saco vendido).
+function cobrarRentaCafeteria(jugador) {
+    if (!tieneLoseta(jugador, 'CAFETERIA')) return;
+    const renta = infraestructuraConfig.tipos.CAFETERIA.rentaPorRonda || 0;
+    if (renta <= 0) return;
+    jugador.dinero += renta;
+    addLog(`🏪 ${jugador.nombre}: renta de la Cafetería Propia +${renta}€`, 'ganancia');
 }
 
 // ===================================
@@ -1308,28 +1311,83 @@ function addLog(mensaje, tipo = 'accion', iconoPersonalizado = null) {
     logContainer.prepend(item);
 }
 
-// window.tipoVentaActual (no una variable local): executeActionLocally() en
-// network-integration.js la setea directamente sobre window antes de invocar
-// ejecutarVenta(), incluso cuando el bot vende sin haber abierto el modal.
+// window.tipoVentaActual / window.categoriaVentaActual (no variables locales):
+// executeActionLocally() en network-integration.js las setea directamente sobre
+// window antes de invocar ejecutarVenta(), incluso cuando el bot vende sin haber
+// abierto el modal. categoria ∈ 'verde' | 'tostado_artesanal' | 'tostado_industrial'.
 window.tipoVentaActual = null;
+window.categoriaVentaActual = 'verde';
 
-async function abrirModalVenta(tipoGrano) {
+const CATEGORIAS_VENTA = ['verde', 'tostado_artesanal', 'tostado_industrial'];
+
+// Precio de venta al mercado por saco segun categoria: verde al precio de mercado,
+// tostado a precio_verde * MULT_VENTA_TOSTADO (via rules.getPrecioVentaMercado).
+function precioVentaMercado(tipoGrano, categoria) {
+    const precioVerde = obtenerPrecioMercado(tipoGrano);
+    return window.rules?.getPrecioVentaMercado
+        ? window.rules.getPrecioVentaMercado(categoria, precioVerde, window.MULT_VENTA_TOSTADO)
+        : (categoria === 'verde' ? precioVerde : Math.round(precioVerde * (window.MULT_VENTA_TOSTADO || 1.3)));
+}
+
+// Suma de todo lo vendible de una variedad (verde + ambos tostados; para el Blend
+// solo verde). Se usa para habilitar los botones de venta.
+function stockVendibleTotal(jugador, tipoGrano) {
+    if (tipoGrano === 'M') return jugador.inventario.verde_M || 0;
+    return CATEGORIAS_VENTA.reduce((t, cat) => t + (jugador.inventario[`${cat}_${tipoGrano}`] || 0), 0);
+}
+
+async function abrirModalVenta(tipoGrano, categoria = 'verde') {
     const jugador = obtenerJugadorActual();
-    window.tipoVentaActual = tipoGrano;
-    const inventarioKey = `verde_${tipoGrano}`;
-    const stock = jugador.inventario[inventarioKey];
-    const precioUnitario = obtenerPrecioMercado(tipoGrano);
 
-    if (stock <= 0) {
-        await mostrarAlerta("No tienes grano disponible para vender.", 'info');
+    if (stockVendibleTotal(jugador, tipoGrano) <= 0) {
+        await mostrarAlerta("No tienes café de esta variedad para vender.", 'info');
         return;
     }
 
+    window.tipoVentaActual = tipoGrano;
+    window.categoriaVentaActual = categoria;
+
+    // Poblar el selector de categoria con las que tienen stock (verde siempre; el
+    // Blend solo verde).
+    const selCat = document.getElementById('categoriaVenta');
+    const cats = tipoGrano === 'M' ? ['verde'] : CATEGORIAS_VENTA;
+    selCat.innerHTML = cats
+        .filter((cat) => (jugador.inventario[`${cat}_${tipoGrano}`] || 0) > 0)
+        .map((cat) => `<option value="${cat}">${obtenerNombreTipoCafe(cat, tipoGrano)}</option>`)
+        .join('');
+    // si la categoria pedida no tiene stock, cae en la primera disponible
+    if (![...selCat.options].some((o) => o.value === categoria)) {
+        window.categoriaVentaActual = selCat.value;
+    } else {
+        selCat.value = categoria;
+    }
+
+    selCat.onchange = () => { window.categoriaVentaActual = selCat.value; refrescarModalVenta(); };
+
     document.getElementById('modalVenta').classList.add('mostrar');
-    document.getElementById('modal-tipo-grano').textContent = variedades[tipoGrano].nombre;
+    refrescarModalVenta();
+}
+
+function refrescarModalVenta() {
+    const jugador = obtenerJugadorActual();
+    const tipoGrano = window.tipoVentaActual;
+    const categoria = window.categoriaVentaActual || 'verde';
+    const stock = jugador.inventario[`${categoria}_${tipoGrano}`] || 0;
+    const precioUnitario = precioVentaMercado(tipoGrano, categoria);
+
+    document.getElementById('modal-tipo-grano').textContent = obtenerNombreTipoCafe(categoria, tipoGrano);
     document.getElementById('modal-stock').textContent = stock;
 
+    const notaPA = document.getElementById('modal-venta-coste-pa');
+    if (notaPA) {
+        const ventaGratisPorTurno = window.VENTA_GRATIS_POR_TURNO ?? 1;
+        notaPA.textContent = (jugador.ventasGratisUsadas || 0) < ventaGratisPorTurno
+            ? '1ª venta del turno: sin coste de PA'
+            : 'Coste: 1 PA (ya usaste tu venta gratis del turno)';
+    }
+
     const select = document.getElementById('cantidadVenta');
+    const previo = parseInt(select.value, 10) || 1;
     select.innerHTML = '';
     for (let i = 1; i <= stock; i++) {
         const opt = document.createElement('option');
@@ -1337,15 +1395,18 @@ async function abrirModalVenta(tipoGrano) {
         opt.textContent = i;
         select.appendChild(opt);
     }
+    select.value = Math.min(previo, stock) || 1;
 
-    document.getElementById('modal-ganancia-estimada').textContent = (1 * precioUnitario) + ' €';
-
-    select.onchange = () => {
-        const cantidad = parseInt(select.value);
-        const ganancia = cantidad * precioUnitario;
-        document.getElementById('modal-ganancia-estimada').textContent = ganancia + ' €';
+    const actualizarGanancia = () => {
+        const cantidad = parseInt(select.value, 10) || 0;
+        document.getElementById('modal-ganancia-estimada').textContent = (cantidad * precioUnitario) + ' €';
     };
+    select.onchange = actualizarGanancia;
+    actualizarGanancia();
 }
+
+window.refrescarModalVenta = refrescarModalVenta;
+window.stockVendibleTotal = stockVendibleTotal;
 
 function cerrarModalVenta() {
     document.getElementById('modalVenta').classList.remove('mostrar');
@@ -1355,46 +1416,76 @@ async function ejecutarVenta() {
     const jugador = obtenerJugadorActual();
     const select = document.getElementById('cantidadVenta');
     const cantidad = parseInt(select.value);
-    const inventarioKey = `verde_${window.tipoVentaActual}`;
-    const precioUnitario = obtenerPrecioMercado(window.tipoVentaActual);
+    const tipoGrano = window.tipoVentaActual;
+    const categoria = window.categoriaVentaActual || 'verde';
+    const inventarioKey = `${categoria}_${tipoGrano}`;
+    const precioUnitario = precioVentaMercado(tipoGrano, categoria);
 
-    if (jugador.paRestantes < 1) {
+    // Venta gratuita (oxigeno economico): la 1a VENDER de cada turno no cuesta PA.
+    const ventaGratisPorTurno = window.VENTA_GRATIS_POR_TURNO ?? 1;
+    const esGratis = (jugador.ventasGratisUsadas || 0) < ventaGratisPorTurno;
+
+    if (!esGratis && jugador.paRestantes < 1) {
         await mostrarAlerta("¡No tienes PA suficientes para vender!", 'advertencia');
         return;
     }
 
-    if (cantidad <= 0 || cantidad > jugador.inventario[inventarioKey]) {
+    if (cantidad <= 0 || cantidad > (jugador.inventario[inventarioKey] || 0)) {
         await mostrarAlerta("Cantidad no válida.", 'error');
         return;
     }
 
-    // Bono fijo de la Cafetería Propia (loseta de infraestructura), si esta construida:
-    // +N€/saco de café verde vendido, sumado al precio de mercado real. El delta del
-    // Taller (cafeteria_plus) lo dobla via rules.getInfraTipoConfig.
-    const bonoCafeteria = tieneLoseta(jugador, 'CAFETERIA')
-        ? (window.rules.getInfraTipoConfig(jugador, 'CAFETERIA', infraestructuraConfig.tipos.CAFETERIA).bonoVentaVerdePorSaco || 0) * cantidad
-        : 0;
-    // Bono de pais (ej. Colombia +40€/saco Arabica): el mercado dinamico compartido
-    // (gameState.preciosMercado) siempre se calcula con la tabla base para que no
-    // varie segun quien lo mire; el override de precioVentaEmergencia del pais se
-    // aplica aqui como un bono directo sobre la venta de ESTE jugador, nunca sobre
-    // el precio de mercado global.
-    const variedadJugador = window.rules.getVariedadesJugador(jugador, variedades)[window.tipoVentaActual];
-    const bonoPais = Math.max(0, (variedadJugador?.precioVentaEmergencia || 0) - variedades[window.tipoVentaActual].precioVentaEmergencia) * cantidad;
-    const ganancia = (cantidad * precioUnitario) + bonoCafeteria + bonoPais;
+    // Los bonos de Cafetería Propia y de país aplican SOLO a la venta de café verde
+    // (bonoVentaVerdePorSaco / override de precioVentaEmergencia son conceptos del verde).
+    let bonoCafeteria = 0;
+    let bonoPais = 0;
+    let tarifaCafeteriaRival = 0;
+    let idxRivalCafeteria = -1;
+    if (categoria === 'verde') {
+        if (tieneLoseta(jugador, 'CAFETERIA')) {
+            bonoCafeteria = (window.rules.getInfraTipoConfig(jugador, 'CAFETERIA', infraestructuraConfig.tipos.CAFETERIA).bonoVentaVerdePorSaco || 0) * cantidad;
+        } else {
+            // Alquiler forzoso de la Cafeteria del rival: cobras el bono base por saco
+            // pero le pagas una tarifa fija por usar su cafeteria (no puede negarse).
+            idxRivalCafeteria = window.rules.getRivalConInstalacion(jugadores, gameState.jugadorActual, 'cafeteria');
+            if (idxRivalCafeteria !== -1) {
+                bonoCafeteria = (infraestructuraConfig.tipos.CAFETERIA.bonoVentaVerdePorSaco || 0) * cantidad;
+                tarifaCafeteriaRival = window.alquilerConfig?.cafeteria || 0;
+            }
+        }
+        const variedadJugador = window.rules.getVariedadesJugador(jugador, variedades)[tipoGrano];
+        bonoPais = Math.max(0, (variedadJugador?.precioVentaEmergencia || 0) - variedades[tipoGrano].precioVentaEmergencia) * cantidad;
+    }
+
+    const ganancia = (cantidad * precioUnitario) + bonoCafeteria + bonoPais - tarifaCafeteriaRival;
     jugador.inventario[inventarioKey] -= cantidad;
     jugador.dinero += ganancia;
+    if (idxRivalCafeteria !== -1 && tarifaCafeteriaRival > 0) {
+        jugadores[idxRivalCafeteria].dinero += tarifaCafeteriaRival;
+    }
 
-    const nombreVariedad = variedades[window.tipoVentaActual].nombre;
+    const nombreCafe = obtenerNombreTipoCafe(categoria, tipoGrano);
     const detalleBonos = [
-        bonoCafeteria > 0 ? `+${bonoCafeteria}€ de Cafetería Propia` : null,
+        bonoCafeteria > 0 && idxRivalCafeteria === -1 ? `+${bonoCafeteria}€ de Cafetería Propia` : null,
+        idxRivalCafeteria !== -1 ? `+${bonoCafeteria}€ vía Cafetería de ${jugadores[idxRivalCafeteria].nombre}, −${tarifaCafeteriaRival}€ de alquiler` : null,
         bonoPais > 0 ? `+${bonoPais}€ de ${jugador.paisConfig?.nombre || 'bono de país'}` : null
     ].filter(Boolean).join(', ');
-    addLog(`Vendido ${cantidad} sacos de ${nombreVariedad}. Ganancia: ${ganancia} €.${detalleBonos ? ` (incluye ${detalleBonos})` : ''}`, 'ganancia');
+    addLog(`Vendido ${cantidad} sacos de ${nombreCafe} al mercado. Ganancia: ${ganancia} €.${detalleBonos ? ` (incluye ${detalleBonos})` : ''}`, 'ganancia');
+    if (idxRivalCafeteria !== -1 && tarifaCafeteriaRival > 0) {
+        addLog(`${jugadores[idxRivalCafeteria].nombre} cobra ${tarifaCafeteriaRival}€ por el uso de su Cafetería.`, 'ganancia');
+    }
 
     cerrarModalVenta();
-    actualizarIU();
-    gastarPAyCambiarTurno(jugador, 1);
+
+    if (esGratis) {
+        jugador.ventasGratisUsadas = (jugador.ventasGratisUsadas || 0) + 1;
+        addLog('(1ª venta del turno — sin coste de PA)', 'info');
+        actualizarIU();
+        // Sin gastarPAyCambiarTurno: el jugador sigue en su turno.
+    } else {
+        actualizarIU();
+        gastarPAyCambiarTurno(jugador, 1);
+    }
 }
 
 // ===================================
@@ -1640,6 +1731,30 @@ async function comprarSilo() {
 
 window.confirmarComprarSilo = confirmarComprarSilo;
 window.comprarSilo = comprarSilo;
+
+// ===================================
+// E2b. PRESTAMO DE EMERGENCIA
+// ===================================
+// Oxigeno economico: una vez por partida, 0 PA. Recibes prestamoConfig.importe ya;
+// al terminar la ronda maxRondas se resta prestamoConfig.devolucion (interes 20%)
+// ANTES de decidir ganador (rules.liquidarPrestamos, en finalizarPartida). No cuesta
+// PA (es un rescate, no una jugada) y NO cambia de turno.
+async function pedirPrestamo() {
+    const jugador = obtenerJugadorActual();
+    if (jugador.prestamoTomado) {
+        await mostrarAlerta('Ya has pedido tu préstamo en esta partida.', 'info');
+        return false;
+    }
+    const cfg = window.prestamoConfig || { importe: 3000, devolucion: 3600 };
+    jugador.dinero += cfg.importe;
+    jugador.prestamoTomado = true;
+    addLog(`💳 Préstamo solicitado: +${cfg.importe}€ ahora, −${cfg.devolucion}€ al final de la partida.`, 'ganancia');
+    actualizarIU();
+    // Sin gastarPAyCambiarTurno: no consume PA ni cambia de turno.
+    return true;
+}
+
+window.pedirPrestamo = pedirPrestamo;
 
 // ===================================
 // E3. LOSETAS DE INFRAESTRUCTURA

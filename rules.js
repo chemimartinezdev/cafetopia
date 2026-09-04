@@ -13,7 +13,7 @@
     const OFFER_TRAMOS_POR_VARIEDAD = {
         A: [4, 8, 14],
         B: [3, 6, 10],
-        E: [2, 4, 6],
+        E: [3, 6, 9],   // sept. 2026: Geisha da 2 sacos/parcela -> 2 parcelas = 4 sacos de golpe
         M: [3, 6, 10],
         default: [4, 8, 12]
     };
@@ -135,7 +135,7 @@
     const MARKET_TRACK_CASILLAS = {
         A: [30, 45, 55, 65, 75, 90, 105, 125],
         B: [95, 135, 165, 195, 225, 260, 310, 410],
-        E: [190, 270, 330, 390, 450, 520, 620, 815],
+        E: [180, 230, 270, 310, 350, 390, 430, 480],  // sept. 2026: basePrice Geisha 300, rango real ~200-435
         M: [130, 180, 220, 260, 300, 350, 420, 560]   // Blend, basePrice 260 (entre B y E)
     };
 
@@ -157,6 +157,15 @@
             }
         });
         return mejorIndice;
+    }
+
+    // Precio de venta al mercado por saco segun categoria de inventario. El verde se
+    // vende al precio de mercado tal cual; el tostado (artesanal/industrial) a
+    // precio_verde * multTostado (red de seguridad, peor que un contrato).
+    function getPrecioVentaMercado(categoria, precioVerde, multTostado) {
+        const base = Math.max(0, precioVerde || 0);
+        if (categoria === 'verde') return Math.max(1, Math.round(base));
+        return Math.max(1, Math.round(base * (multTostado || 1.3)));
     }
 
     function getPV(player) {
@@ -353,42 +362,75 @@
         return (players || []).every((player) => (player?.paRestantes ?? 0) === 0);
     }
 
+    // Recalibracion sept. 2026: la partida termina SIEMPRE al acabar la ronda
+    // maxRounds (8). Fuera el objetivo de 20 PV y la "victoria doble" inmediata --
+    // gana quien mas dinero tenga (ver determineWinner). Los PV siguen existiendo
+    // como dato informativo pero no deciden nada.
     function evaluateGameEnd(params) {
         const round = params.round ?? 0;
         const maxRounds = Number.isFinite(params.maxRounds) ? params.maxRounds : null;
-        const targetPV = Number.isFinite(params.targetPV) ? params.targetPV : 0;
-        const targetContracts = Number.isFinite(params.targetContracts) ? params.targetContracts : 0;
-        const players = params.players || [];
-
-        const jugadoresConContratos = players.filter((player) => getContracts(player) >= targetContracts);
-        const jugadoresConPV = players.filter((player) => getPV(player) >= targetPV);
-
-        const condicionRonda = maxRounds && round >= maxRounds &&
-            (jugadoresConContratos.length > 0 || jugadoresConPV.length > 0);
-
-        const jugadorDobleIndex = players.findIndex(
-            (player) => getContracts(player) >= targetContracts && getPV(player) >= targetPV
-        );
-
-        if (!condicionRonda && jugadorDobleIndex === -1) {
-            return { finaliza: false };
+        if (maxRounds && round >= maxRounds) {
+            return { finaliza: true, motivo: 'ronda' };
         }
-
-        return {
-            finaliza: true,
-            motivo: jugadorDobleIndex !== -1 ? 'doble' : 'ronda',
-            jugadorDobleIndex: jugadorDobleIndex !== -1 ? jugadorDobleIndex : null
-        };
+        return { finaliza: false };
     }
 
-    function determineWinner(players) {
+    // Valor de liquidacion del inventario: sacos por el precio de mercado del verde de
+    // su variedad (el tostado no tiene precio propio, se valora al del verde). Solo se
+    // usa como ultimo desempate; si no hay preciosMercado, devuelve 0.
+    function getInventoryValue(player, preciosMercado) {
+        if (!player?.inventario || !preciosMercado) return 0;
+        return Object.keys(player.inventario).reduce((total, key) => {
+            const sacos = player.inventario[key] || 0;
+            if (sacos <= 0) return total;
+            const grano = key.split('_').pop();
+            return total + sacos * (preciosMercado[grano] || 0);
+        }, 0);
+    }
+
+    // Alquiler forzoso de instalaciones (oxigeno economico sept. 2026): devuelve el
+    // indice del PRIMER rival de `playerIndex` que tiene la instalacion pedida, o -1.
+    //   instalacion 'tostadora' -> requiere `variety` (mira player.activos.tostadoras[variety])
+    //   instalacion 'cafeteria' -> mira player.activos.infraestructura.grid incluye 'CAFETERIA'
+    // El jugador que consulta se salta (no se alquila a si mismo).
+    function getRivalConInstalacion(players, playerIndex, instalacion, variety) {
+        const lista = players || [];
+        for (let i = 0; i < lista.length; i += 1) {
+            if (i === playerIndex) continue;
+            const rival = lista[i];
+            if (!rival) continue;
+            if (instalacion === 'tostadora' && hasRoaster(rival, variety)) return i;
+            if (instalacion === 'cafeteria') {
+                const grid = rival.activos?.infraestructura?.grid || [];
+                if (grid.includes('CAFETERIA')) return i;
+            }
+        }
+        return -1;
+    }
+
+    // Liquidacion de prestamos al final de la partida: resta `devolucion` al dinero de
+    // cada jugador que tomo su prestamo unico (jugador.prestamoTomado). Se llama UNA
+    // sola vez, en finalizarPartida, ANTES de determineWinner -> el ganador se decide
+    // sobre el dinero neto. Muta players in-place y devuelve la lista.
+    function liquidarPrestamos(players, prestamoConfig) {
+        const devolucion = Number.isFinite(prestamoConfig?.devolucion) ? prestamoConfig.devolucion : 0;
+        (players || []).forEach((player) => {
+            if (player && player.prestamoTomado && !player.prestamoLiquidado) {
+                player.dinero = getMoney(player) - devolucion;
+                player.prestamoLiquidado = true;
+            }
+        });
+        return players;
+    }
+
+    function determineWinner(players, preciosMercado) {
         return (players || []).reduce((mejor, actual) => {
             if (!mejor) return actual;
-            if (getPV(actual) > getPV(mejor)) return actual;
-            if (getPV(actual) < getPV(mejor)) return mejor;
             if (getMoney(actual) > getMoney(mejor)) return actual;
             if (getMoney(actual) < getMoney(mejor)) return mejor;
             if (getContracts(actual) > getContracts(mejor)) return actual;
+            if (getContracts(actual) < getContracts(mejor)) return mejor;
+            if (getInventoryValue(actual, preciosMercado) > getInventoryValue(mejor, preciosMercado)) return actual;
             return mejor;
         }, null);
     }
@@ -421,8 +463,21 @@
             return false;
         }
 
+        // Acciones que NO consumen PA (oxigeno economico sept. 2026): se validan antes
+        // del guard de PA, igual que INICIAR_RONDA.
+        //   PEDIR_PRESTAMO: prestamo unico de emergencia, una vez por partida.
+        //   VENDER "gratis": la 1a venta al mercado del turno (ventasGratisUsadas <
+        //     ventaGratisPorTurno). Las siguientes ventas del turno si gastan PA -> caen
+        //     al guard normal de abajo.
+        const ventaGratisPorTurno = Number.isFinite(context?.ventaGratisPorTurno) ? context.ventaGratisPorTurno : 1;
+        if (actionType === 'PEDIR_PRESTAMO') {
+            return !player.prestamoTomado;
+        }
+        const ventaSeriaGratis = actionType === 'VENDER'
+            && (player.ventasGratisUsadas ?? 0) < ventaGratisPorTurno;
+
         const paDisponibles = player.paRestantes ?? 0;
-        if (paDisponibles < 1) {
+        if (paDisponibles < 1 && !ventaSeriaGratis) {
             return false;
         }
 
@@ -436,9 +491,14 @@
             }
 
             case 'VENDER': {
+                // El guard de PA de arriba ya deja pasar la 1a venta del turno con 0 PA
+                // (ventaSeriaGratis). Con PA disponible, cualquier venta es valida.
                 const tipo = actionData?.tipo;
+                const categoria = actionData?.categoria || 'verde';
                 const cantidad = actionData?.cantidad ?? 0;
-                const stock = player.inventario?.[getInventoryKey('verde', tipo)] || 0;
+                if (!['verde', 'tostado_artesanal', 'tostado_industrial'].includes(categoria)) return false;
+                if (tipo === 'M' && categoria !== 'verde') return false;  // el Blend no se tuesta
+                const stock = player.inventario?.[getInventoryKey(categoria, tipo)] || 0;
                 return Number.isFinite(cantidad) && cantidad > 0 && stock >= cantidad;
             }
 
@@ -458,10 +518,18 @@
                 const stock = player.inventario?.[getInventoryKey('verde', tipoGrano)] || 0;
                 const capacidad = getProcessingCapacity(process, stock);
                 const loteEntrada = process?.loteEntrada || 1;
-                const coste = getProcessingCost(process, cantidad);
+                // Puede tostar con tostadora propia o, si no la tiene, ALQUILANDO la del
+                // rival (oxigeno economico sept. 2026): en ese caso el coste incluye la
+                // tarifa fija de alquiler (alquilerConfig.tostadora), que cobra el dueño.
+                const tostadoraPropia = hasRoaster(player, tipoGrano);
+                const tarifaAlquiler = Number.isFinite(context?.alquilerConfig?.tostadora) ? context.alquilerConfig.tostadora : 0;
+                const rivalConTostadora = tostadoraPropia ? -1
+                    : getRivalConInstalacion(players, playerIndex, 'tostadora', tipoGrano);
+                const puedeTostar = tostadoraPropia || rivalConTostadora !== -1;
+                const coste = getProcessingCost(process, cantidad) + (tostadoraPropia ? 0 : tarifaAlquiler);
 
                 return !!process &&
-                    hasRoaster(player, tipoGrano) &&
+                    puedeTostar &&
                     Number.isFinite(cantidad) &&
                     cantidad > 0 &&
                     cantidad <= capacidad &&
@@ -559,12 +627,14 @@
         getCompetitionFactor,
         getContracts,
         getInventoryKey,
+        getInventoryValue,
         buildMarketMultiplierTable,
         getMarketMultiplier,
         getMarketTrack,
         getMarketTrackIndex,
         getMoney,
         getOfferFactor,
+        getPrecioVentaMercado,
         getPV,
         getGridVecinos,
         getMaxBatches,
@@ -582,6 +652,8 @@
         getLimiteSilos,
         getInfraTipoConfig,
         getEventoEfectoMitigado,
+        getRivalConInstalacion,
+        liquidarPrestamos,
         hasRoaster,
         validateAction
     };

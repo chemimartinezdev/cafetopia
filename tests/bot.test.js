@@ -5,7 +5,7 @@ const bot = require('../bot.js');
 const VARIETIES = {
     A: { nombre: 'Robusta', costePlantacion: 500, tiempoCrecimiento: 1, produccionSacos: 5, precioVentaEmergencia: 60, costeAlmacenamiento: 20 },
     B: { nombre: 'Arábica', costePlantacion: 1000, tiempoCrecimiento: 2, produccionSacos: 3, precioVentaEmergencia: 200, costeAlmacenamiento: 30 },
-    E: { nombre: 'Geisha', costePlantacion: 3000, tiempoCrecimiento: 4, produccionSacos: 1, precioVentaEmergencia: 400, costeAlmacenamiento: 50 },
+    E: { nombre: 'Geisha', costePlantacion: 2000, tiempoCrecimiento: 3, produccionSacos: 2, precioVentaEmergencia: 300, costeAlmacenamiento: 40 },
     M: { nombre: 'Blend de la Casa', costePlantacion: null, tiempoCrecimiento: null, produccionSacos: 0, precioVentaEmergencia: 260, costeAlmacenamiento: 35 }
 };
 
@@ -46,7 +46,9 @@ function createPlayer(overrides = {}) {
         mejoras: { variedades: {}, procesos: {}, roasterCosts: {}, infra: {}, eventos: {}, hechas: {}, blendDesbloqueado: false },
         almacenamiento: { capacidadBase: 20, capacidadTotal: 20 },
         contratosCompletados: 0,
-        dinero: 5000,
+        dinero: 6000,
+        prestamoTomado: false,
+        ventasGratisUsadas: 0,
         inventario: {
             tostado_artesanal_A: 0,
             tostado_artesanal_B: 0,
@@ -97,7 +99,11 @@ function createContext(overrides = {}) {
         investigacionVariedadesConfig: INVESTIGACION_CONFIG,
         mejorasInfraestructuraConfig: MEJORAS_INFRA_CONFIG,
         isHost: true,
-        marketPrices: { A: 70, B: 220, E: 450 },
+        marketPrices: { A: 70, B: 220, E: 320 },
+        multVentaTostado: 1.3,
+        ventaGratisPorTurno: 1,
+        prestamoConfig: { importe: 3000, devolucion: 3600 },
+        alquilerConfig: { tostadora: 250, cafeteria: 150 },
         player,
         playerIndex: 0,
         players: [player, createPlayer()],
@@ -138,13 +144,23 @@ test('generarAccionesLegales no incluye VENDER si no hay stock', () => {
     assert.equal(acciones.some((a) => a.actionType === 'VENDER'), false);
 });
 
-test('generarAccionesLegales incluye VENDER cuando hay stock de esa variedad', () => {
+test('generarAccionesLegales incluye VENDER verde cuando hay stock de esa variedad', () => {
     const player = createPlayer({ inventario: { ...createPlayer().inventario, verde_A: 5 } });
     const context = createContext({ player });
     const acciones = bot.generarAccionesLegales(context);
-    const vender = acciones.find((a) => a.actionType === 'VENDER' && a.actionData.tipo === 'A');
+    const vender = acciones.find((a) => a.actionType === 'VENDER' && a.actionData.tipo === 'A' && a.actionData.categoria === 'verde');
     assert.ok(vender);
     assert.equal(vender.actionData.cantidad, 5);
+});
+
+test('generarAccionesLegales incluye VENDER de cafe tostado al mercado (precio x1.3)', () => {
+    const player = createPlayer({ inventario: { ...createPlayer().inventario, tostado_artesanal_A: 4 } });
+    const context = createContext({ player });
+    const acciones = bot.generarAccionesLegales(context);
+    const vender = acciones.find((a) => a.actionType === 'VENDER' && a.actionData.tipo === 'A' && a.actionData.categoria === 'tostado_artesanal');
+    assert.ok(vender);
+    assert.equal(vender.actionData.cantidad, 4);
+    assert.equal(vender.precioUnitario, Math.round(70 * 1.3));  // marketPrices.A * mult
 });
 
 test('generarAccionesLegales excluye COMPRAR_TOSTADORA ya comprada', () => {
@@ -318,11 +334,27 @@ test('generarAccionesLegales siempre incluye PASAR_TURNO como red de seguridad',
     assert.ok(acciones.some((a) => a.actionType === 'PASAR_TURNO'));
 });
 
-test('generarAccionesLegales devuelve solo PASAR_TURNO sin PA', () => {
+test('generarAccionesLegales sin PA: solo acciones 0-PA (PEDIR_PRESTAMO, venta gratis)', () => {
     const player = createPlayer({ paRestantes: 0 });
-    const context = createContext({ player });
+    const context = createContext({ player, ventaGratisPorTurno: 1 });
+    const acciones = bot.generarAccionesLegales(context);
+    // sin stock que vender -> solo queda el prestamo (0 PA, una vez por partida)
+    assert.deepEqual(acciones.map((a) => a.actionType), ['PEDIR_PRESTAMO']);
+});
+
+test('generarAccionesLegales sin PA: no hay acciones si ya se pidio el prestamo y no hay stock', () => {
+    const player = createPlayer({ paRestantes: 0, prestamoTomado: true });
+    const context = createContext({ player, ventaGratisPorTurno: 1 });
     const acciones = bot.generarAccionesLegales(context);
     assert.deepEqual(acciones.map((a) => a.actionType), []);
+});
+
+test('generarAccionesLegales sin PA: la 1a venta del turno sigue disponible con stock', () => {
+    const player = createPlayer({ paRestantes: 0, prestamoTomado: true, ventasGratisUsadas: 0,
+        inventario: { ...createPlayer().inventario, verde_A: 4 } });
+    const context = createContext({ player, ventaGratisPorTurno: 1 });
+    const acciones = bot.generarAccionesLegales(context);
+    assert.ok(acciones.some((a) => a.actionType === 'VENDER' && a.actionData.tipo === 'A'));
 });
 
 test('decidirAccion nivel muy_facil es determinista con la misma seed', () => {
@@ -333,8 +365,9 @@ test('decidirAccion nivel muy_facil es determinista con la misma seed', () => {
 });
 
 test('decidirAccion nivel muy_facil devuelve null si no hay acciones legales', () => {
-    const player = createPlayer({ paRestantes: 0 });
-    const context = createContext({ player, nivel: 'muy_facil', seed: 1 });
+    // sin PA, con el prestamo ya pedido y sin stock que vender -> ninguna accion legal
+    const player = createPlayer({ paRestantes: 0, prestamoTomado: true });
+    const context = createContext({ player, nivel: 'muy_facil', seed: 1, ventaGratisPorTurno: 1 });
     assert.equal(bot.decidirAccion(context), null);
 });
 
@@ -457,4 +490,62 @@ test('todos los niveles declarados en NIVELES producen una decision valida o nul
             assert.ok(esLegal, `nivel ${nivel} eligio una accion no legal: ${JSON.stringify(accion)}`);
         }
     });
+});
+
+// ===================================
+// Oxigeno economico (recalibracion sept. 2026)
+// ===================================
+
+test('candidatasPedirPrestamo aparece solo si no se ha tomado', () => {
+    const sinPrestamo = createContext({ player: createPlayer({ prestamoTomado: false }) });
+    assert.ok(bot.generarAccionesLegales(sinPrestamo).some((a) => a.actionType === 'PEDIR_PRESTAMO'));
+
+    const conPrestamo = createContext({ player: createPlayer({ prestamoTomado: true }) });
+    assert.ok(!bot.generarAccionesLegales(conPrestamo).some((a) => a.actionType === 'PEDIR_PRESTAMO'));
+});
+
+test('el bot (dificil/muy_dificil) NO pide prestamo cuando va holgado de dinero', () => {
+    ['dificil', 'muy_dificil'].forEach((nivel) => {
+        const player = createPlayer({ dinero: 6000, inventario: { ...createPlayer().inventario, verde_A: 5 } });
+        const context = createContext({ player, nivel });
+        const accion = bot.decidirAccion(context);
+        assert.notEqual(accion.actionType, 'PEDIR_PRESTAMO', `nivel ${nivel} pidio prestamo con 6000€`);
+    });
+});
+
+test('el bot (dificil/muy_dificil) pide prestamo cuando va sin caja', () => {
+    ['dificil', 'muy_dificil'].forEach((nivel) => {
+        const player = createPlayer({ dinero: 200, paRestantes: 3 });
+        const context = createContext({ player, nivel });
+        const accion = bot.decidirAccion(context);
+        assert.equal(accion.actionType, 'PEDIR_PRESTAMO', `nivel ${nivel} no pidio prestamo con 200€`);
+    });
+});
+
+test('el bot genera candidata de PROCESAR con la tostadora del rival cuando no tiene la propia', () => {
+    const bot0 = createPlayer({ inventario: { ...createPlayer().inventario, verde_A: 10 } });
+    const rival = createPlayer();
+    rival.activos.tostadoras.A = true;
+    const context = createContext({
+        player: bot0, players: [bot0, rival], playerIndex: 0, nivel: 'muy_dificil'
+    });
+    const procesar = bot.generarAccionesLegales(context)
+        .filter((a) => a.actionType === 'PROCESAR_CAFE' && a.actionData.tipoGrano === 'A');
+    assert.ok(procesar.length > 0, 'no genero candidata de procesar con tostadora ajena');
+    assert.ok(procesar.every((c) => c.alquilaTostadora === true));
+    // el coste incluye la tarifa de alquiler (250): capacidad 10 (verde_A) * 35 + tarifa
+    const artesanal = procesar.find((c) => c.actionData.tipoProceso === 'TOSTADO_ARTESANAL');
+    assert.equal(artesanal.coste, 10 * 35 + 250);
+});
+
+test('candidatasVender marca la 1a venta del turno como gratis', () => {
+    const player = createPlayer({ ventasGratisUsadas: 0, inventario: { ...createPlayer().inventario, verde_A: 4 } });
+    const context = createContext({ player });
+    const venta = bot.generarAccionesLegales(context).find((a) => a.actionType === 'VENDER' && a.actionData.tipo === 'A');
+    assert.equal(venta.ventaGratis, true);
+
+    const player2 = createPlayer({ ventasGratisUsadas: 1, inventario: { ...createPlayer().inventario, verde_A: 4 } });
+    const context2 = createContext({ player: player2 });
+    const venta2 = bot.generarAccionesLegales(context2).find((a) => a.actionType === 'VENDER' && a.actionData.tipo === 'A');
+    assert.equal(venta2.ventaGratis, false);
 });

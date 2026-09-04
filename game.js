@@ -21,9 +21,7 @@ const gameState = {
     rondaActual: 0,
     partidaIniciada: false,
     partidaFinalizada: false,
-    maxRondas: 8, // Provisional
-    objetivoPV: 20,
-    objetivoContratos: 8,
+    maxRondas: 8, // La partida termina SIEMPRE al acabar esta ronda; gana quien mas dinero
     preciosMercado: {}, // Se recalcula al inicio de cada ronda
     eventoRonda: null,
     modificadoresRonda: {},
@@ -47,11 +45,13 @@ let jugadores = [
     {
         nombre: "Chemi",
         paisConfig: null,  // Se asigna al elegir pais antes de la primera ronda (ver paisesConfig)
-        dinero: 5000,
+        dinero: 6000,      // Recalibracion sept. 2026 (oxigeno economico): 5000 -> 6000 de colchon inicial
         puntosVictoria: 0,
         contratosCompletados: 0,
         reputacionClientes: { pequenos: 0, medianos: 0, grandes: 0 },
         paRestantes: 0,
+        prestamoTomado: false,   // Prestamo unico de emergencia (prestamoConfig). Se cobra la devolucion al final
+        ventasGratisUsadas: 0,   // Ventas 0-PA usadas en el turno actual (VENTA_GRATIS_POR_TURNO). Reset en cambiarTurno / iniciarRonda
         inventario: {
             verde_A: 0, // Grano Verde Nivel A (Robusta)
             verde_B: 0, // Grano Verde Nivel B (Arábica)
@@ -97,11 +97,13 @@ let jugadores = [
     {
         nombre: "Pablo",
         paisConfig: null,  // Se asigna al elegir pais antes de la primera ronda (ver paisesConfig)
-        dinero: 5000,
+        dinero: 6000,      // Recalibracion sept. 2026 (oxigeno economico): 5000 -> 6000 de colchon inicial
         puntosVictoria: 0,
         contratosCompletados: 0,
         reputacionClientes: { pequenos: 0, medianos: 0, grandes: 0 },
         paRestantes: 0,
+        prestamoTomado: false,   // Prestamo unico de emergencia (prestamoConfig). Se cobra la devolucion al final
+        ventasGratisUsadas: 0,   // Ventas 0-PA usadas en el turno actual (VENTA_GRATIS_POR_TURNO). Reset en cambiarTurno / iniciarRonda
         inventario: {
             verde_A: 0,
             verde_B: 0,
@@ -169,11 +171,14 @@ const variedades = {
     },
     [GEISHA]: {  // 'E' - Geisha
         nombre: "Geisha",
-        costePlantacion: 3000,
-        tiempoCrecimiento: 4,
-        produccionSacos: 1,
-        precioVentaEmergencia: 400,  // Antes 600 - Pérdida significativa
-        costeAlmacenamiento: 50  // Coste por saco por ronda
+        // Recalibracion sept. 2026: Geisha era inviable en contratos (1 saco/parcela,
+        // 4 rondas, 3000€). Ahora 2 sacos/parcela y 3 rondas -> coste/saco 1000€
+        // (2000/2), producir 5 = 3 plantaciones = 6000€ y cerrable en 8 rondas.
+        costePlantacion: 2000,       // antes 3000
+        tiempoCrecimiento: 3,        // antes 4
+        produccionSacos: 2,          // antes 1
+        precioVentaEmergencia: 300,  // antes 400 (el doble de produccion satura antes el mercado)
+        costeAlmacenamiento: 40      // antes 50
     },
     [BLEND]: {  // 'M' - Blend de la Casa (NO cultivable)
         nombre: "Blend de la Casa",
@@ -310,7 +315,12 @@ const infraestructuraConfig = {
         CAFETERIA: {
             nombre: "Cafetería Propia",
             costeConstruccion: 8000,
-            bonoVentaVerdePorSaco: 15   // Antes +20% venta café verde; ahora fijo en EUR/saco
+            bonoVentaVerdePorSaco: 15,  // Antes +20% venta café verde; ahora fijo en EUR/saco
+            // Ingreso pasivo (recalibracion sept. 2026): +500€ automaticos al iniciar cada
+            // ronda >=2 si tienes la loseta. Amortiza los 8000€ en ~4 rondas si la construyes
+            // pronto -> la convierte en inversion de renta, no solo en bono por transaccion.
+            // La mejora cafeteria_plus del Taller NO dobla la renta (solo bonoVentaVerdePorSaco).
+            rentaPorRonda: 500
         },
         CENTRO_PROCESAMIENTO: {
             nombre: "Centro de Procesamiento",
@@ -477,36 +487,83 @@ const procesos = {
 
 window.procesos = procesos;
 
+// Multiplicador para vender cafe TOSTADO al mercado (sobre el precio del verde de esa
+// variedad). Red de seguridad: peor que cualquier contrato, pero evita quedarse con
+// tostado invendible. El verde se vende al precio de mercado tal cual.
+const MULT_VENTA_TOSTADO = 1.3;
+window.MULT_VENTA_TOSTADO = MULT_VENTA_TOSTADO;
+
+// ===================================
+// OXIGENO ECONOMICO (recalibracion sept. 2026)
+// ===================================
+// La partida tiene 24 PA en total (3/ronda x 8) y el turno pasa tras cada accion, asi
+// que cada PA en montar el negocio no genera ingreso y la quiebra es facil. Estas
+// palancas dan aire sin trivializar: los numeros viven aqui para poder recalibrar sin
+// tocar logica (plan B si la partida se vuelve trivial: renta 500->300, prestamo
+// 3600->3900, dinero inicial 6000->5500).
+
+// Venta gratuita: la 1a VENDER al mercado de cada turno no cuesta PA (las siguientes
+// si). Se cuenta en jugador.ventasGratisUsadas y se resetea en cambiarTurno / iniciarRonda.
+const VENTA_GRATIS_POR_TURNO = 1;
+window.VENTA_GRATIS_POR_TURNO = VENTA_GRATIS_POR_TURNO;
+
+// Prestamo de emergencia: una vez por partida, 0 PA. Recibes `importe` ya; al terminar
+// la ronda maxRondas se resta `devolucion` (interes 20%) ANTES de determinar el ganador
+// (rules.liquidarPrestamos, llamado en finalizarPartida). Colchon anti-quiebra, no jugada.
+const prestamoConfig = { importe: 3000, devolucion: 3600 };
+window.prestamoConfig = prestamoConfig;
+
+// Alquiler forzoso de instalaciones del rival: si el rival tiene la tostadora (de una
+// variedad) o la Cafeteria y tu no, puedes usarla pagando una tarifa fija POR USO que
+// va integra al dueño. No hay negociacion: el dueño no puede negarse ni fijar precio.
+//   - tostadora: se suma al coste de PROCESAR_CAFE (ademas del coste de procesado normal).
+//   - cafeteria: al vender VERDE cobras el bonoVentaVerdePorSaco base (15€/saco) pero
+//     pagas esta tarifa al dueño (neto positivo a partir de ~10 sacos).
+const alquilerConfig = { tostadora: 250, cafeteria: 150 };
+window.alquilerConfig = alquilerConfig;
+
 // ===================================
 // PLANTILLAS DE CONTRATOS
 // ===================================
 // Cada plantilla es una "carta de contrato" impresa: cantidad, tipo de cafe y pago
-// son valores fijos, no derivados de una formula en tiempo de juego (antes
-// contratos.js calculaba el pago con 3 multiplicadores decimales encadenados
-// (rareza x volumen x proceso) que ademas producian una escala muy descompensada
-// entre variedades, p.ej. 1 saco de Geisha pagaba 9x mas que 1 saco de Robusta y
-// los contratos grandes de Geisha llegaban a pagar decenas de miles de euros muy
-// por encima del dinero inicial de 5000E). Los pagos de abajo estan reequilibrados
-// a un rango jugable, preservando el orden relativo: Geisha > Arabica > Robusta,
-// tostado > verde, mas cantidad = mas pago.
+// son valores fijos, no derivados de una formula en tiempo de juego.
+//
+// REGLA DE PAGO (recalibracion sept. 2026, sustituye a la de julio que dejo muchos
+// contratos con margen negativo). Formula de DISENO -- NO se ejecuta en juego, los
+// pagos de abajo ya estan calculados y redondeados a multiplos de 50:
+//
+//   pago = coste_saco(grano, tipo) * cantidad * 2  +  300 * PV_del_contrato
+//
+//   coste_saco VERDE = costePlantacion / produccionSacos
+//       Robusta  500/5 = 100 · Arabica 1000/3 ~= 333 · Geisha 2000/2 = 1000
+//   coste_saco TOSTADO ARTESANAL = (coste_verde + 35) * 1.25   (merma 20%, 5->4)
+//       Robusta ~= 169 · Arabica ~= 460 · Geisha ~= 1294
+//   coste_saco TOSTADO INDUSTRIAL = (coste_verde + 30) * 1.111  (merma 10%, 10->9)
+//       Robusta ~= 144 · Arabica ~= 403
+//
+//   PV_del_contrato: formula en contratos.js (crearContrato), INTACTA --
+//       cant<=2 -> 1 ; grandes -> 3+floor(cant/4) ; resto -> 2+floor(cant/3)
+//
+// Invariantes: multiplos de 50 · Geisha>Arabica>Robusta · tostado>verde ·
+// mas cantidad = mas pago · margen (pago - coste) >= 0.
 const plantillasContratos = {
     pequenos: [
-        { cantidad: 1, tipo: "verde", granos: ['A', 'B', 'E'], pagos: { A: 150, B: 300, E: 900 }, nombres: ["Mercado Local", "Cafeteria Vecina", "Comprador Privado"] },
-        { cantidad: 2, tipo: "verde", granos: ['A', 'B'], pagos: { A: 280, B: 550 }, nombres: ["Distribuidor Local", "Exportador Pequeño"] },
-        { cantidad: 3, tipo: "tostado_artesanal", granos: ['A', 'B'], pagos: { A: 350, B: 650 }, nombres: ["Boutique Local", "Cafeteria Premium"] },
-        { cantidad: 4, tipo: "verde", granos: ['A'], pagos: { A: 500 }, nombres: ["Mercado Local", "Distribuidor Local"] }
+        { cantidad: 1, tipo: "verde", granos: ['A', 'B', 'E'], pagos: { A: 500, B: 950, E: 2600 }, nombres: ["Mercado Local", "Cafeteria Vecina", "Comprador Privado"] },
+        { cantidad: 2, tipo: "verde", granos: ['A', 'B'], pagos: { A: 700, B: 1650 }, nombres: ["Distribuidor Local", "Exportador Pequeño"] },
+        { cantidad: 3, tipo: "tostado_artesanal", granos: ['A', 'B'], pagos: { A: 1600, B: 3350 }, nombres: ["Boutique Local", "Cafeteria Premium"] },
+        { cantidad: 4, tipo: "verde", granos: ['A'], pagos: { A: 1400 }, nombres: ["Mercado Local", "Distribuidor Local"] }
     ],
     medianos: [
-        { cantidad: 5, tipo: "verde", granos: ['A', 'B', 'E'], pagos: { A: 600, B: 1600, E: 5500 }, nombres: ["Mercado Local", "Distribuidor Local"] },
-        { cantidad: 6, tipo: "tostado_artesanal", granos: ['B', 'E'], pagos: { B: 2300, E: 7200 }, nombres: ["Boutique Local", "Cafeteria Premium"] },
-        { cantidad: 7, tipo: "tostado_industrial", granos: ['A', 'B'], pagos: { A: 1400, B: 2900 }, nombres: ["Supermercados Regionales", "Cadenas de Cafeterias"] },
-        { cantidad: 8, tipo: "verde", granos: ['A', 'B'], pagos: { A: 950, B: 2500 }, nombres: ["Distribuidor Local", "Mercado Local"] }
+        { cantidad: 5, tipo: "verde", granos: ['A', 'B', 'E'], pagos: { A: 1600, B: 3950, E: 10600 }, nombres: ["Mercado Local", "Distribuidor Local"] },
+        { cantidad: 6, tipo: "tostado_artesanal", granos: ['B', 'E'], pagos: { B: 6100, E: 16150 }, nombres: ["Boutique Local", "Cafeteria Premium"] },
+        { cantidad: 7, tipo: "tostado_industrial", granos: ['A', 'B'], pagos: { A: 2600, B: 6250 }, nombres: ["Supermercados Regionales", "Cadenas de Cafeterias"] },
+        { cantidad: 8, tipo: "verde", granos: ['A', 'B'], pagos: { A: 2200, B: 5950 }, nombres: ["Distribuidor Local", "Mercado Local"] }
     ],
     grandes: [
-        { cantidad: 9, tipo: "tostado_industrial", granos: ['A', 'B'], pagos: { A: 1750, B: 3600 }, nombres: ["Supermercados Internacionales", "Cadenas Globales"] },
-        { cantidad: 10, tipo: "verde", granos: ['A', 'E'], pagos: { A: 1150, E: 9500 }, nombres: ["Mercado Local", "Distribuidor Local"] },
-        { cantidad: 11, tipo: "tostado_artesanal", granos: ['B', 'E'], pagos: { B: 4600, E: 11500 }, nombres: ["Boutique Local", "Exportacion Gourmet"] },
-        { cantidad: 12, tipo: "tostado_industrial", granos: ['A'], pagos: { A: 2300 }, nombres: ["Supermercados USA", "Cadenas Globales"] }
+        { cantidad: 9, tipo: "tostado_industrial", granos: ['A', 'B'], pagos: { A: 4100, B: 8750 }, nombres: ["Supermercados Internacionales", "Cadenas Globales"] },
+        { cantidad: 10, tipo: "verde", granos: ['A', 'E'], pagos: { A: 3500, E: 21500 }, nombres: ["Mercado Local", "Distribuidor Local"] },
+        { cantidad: 11, tipo: "tostado_artesanal", granos: ['B', 'E'], pagos: { B: 11600, E: 30000 }, nombres: ["Boutique Local", "Exportacion Gourmet"] },
+        { cantidad: 12, tipo: "tostado_industrial", granos: ['A'], pagos: { A: 5250 }, nombres: ["Supermercados USA", "Cadenas Globales"] }
     ]
 };
 
@@ -520,11 +577,12 @@ window.plantillasContratos = plantillasContratos;
 // categoria avanza 1 casilla su carril; al llenar el carril se cobra un bono fijo en
 // euros y el carril vuelve a 0. Es la version fisica de "fidelizar clientes" del
 // mismo tipo de cliente (categoria), no de 13 clientes individuales distintos, para
-// que sean solo 3 carriles imprimibles por jugador. Bonos calibrados como el pago
-// medio real de cada categoria en plantillasContratos, redondeado a multiplos de 50.
+// que sean solo 3 carriles imprimibles por jugador. Bonos = media de los pagos nuevos
+// (recalibracion sept. 2026) por categoria, SIN contar los contratos de Geisha (son
+// atipicos y desproporcionados). Redondeado a multiplos de 50.
 const reputacionConfig = {
     casillasPorCarril: 4,
-    bonoPorCategoria: { pequenos: 450, medianos: 2750, grandes: 4900 }
+    bonoPorCategoria: { pequenos: 900, medianos: 4100, grandes: 6650 }
 };
 
 window.reputacionConfig = reputacionConfig;

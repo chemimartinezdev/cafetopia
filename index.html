@@ -68,10 +68,10 @@
                         <span id="indicador-turno" class="turno-badge">Tu turno</span>
                         <div id="jugador-pais" class="jugador-pais"></div>
                         <ul class="stats-barra">
-                            <li>💰 <span id="dinero">5000</span>&euro;</li>
-                            <li>⭐ <span id="pv">0</span> PV</li>
+                            <li class="stat-dinero">💰 <span id="dinero">6000</span>&euro;</li>
+                            <li>📄 <span id="contratos">0</span> contratos</li>
                             <li>⚡ <span id="pa-restantes">0</span> PA</li>
-                            <li>📄 <span id="contratos">0</span></li>
+                            <li class="stat-prestigio">⭐ <span id="pv">0</span> prestigio</li>
                         </ul>
                     </div>
 
@@ -91,12 +91,15 @@
                     </div>
 
                     <div class="acciones-bloque">
-                        <h3>2. Acciones de Venta (Grano Verde) (Coste 1 PA)</h3>
+                        <h3>2. Acciones de Venta (Verde y Tostado) &mdash; 1&ordf; venta del turno gratis, el resto 1 PA</h3>
                         <div class="btn-vender-fila">
                             <button class="btn-accion" id="btn-vender-A" onclick="abrirModalVenta('A')" disabled>Vender Robusta</button>
                             <button class="btn-accion" id="btn-vender-B" onclick="abrirModalVenta('B')" disabled>Vender Ar&aacute;bica</button>
                             <button class="btn-accion" id="btn-vender-E" onclick="abrirModalVenta('E')" disabled>Vender Geisha</button>
                             <button class="btn-accion" id="btn-vender-M" onclick="abrirModalVenta('M')" disabled>Vender Blend</button>
+                        </div>
+                        <div class="btn-finanzas-fila">
+                            <button id="btn-pedir-prestamo" class="btn-prestamo" onclick="pedirPrestamo()">Pedir pr&eacute;stamo (+3000&euro;, &minus;3600&euro; al final)</button>
                         </div>
                         <div class="mercado-panel">
                             <h4>Mercado de emergencia</h4>
@@ -317,12 +320,15 @@
 
     <div id="modalVenta">
         <div>
-            <h3>Vender Grano Verde (<span id="modal-tipo-grano"></span>)</h3>
-            <p>Inventario disponible: <span id="modal-stock"></span> sacos</p>
+            <h3>Vender al mercado</h3>
+            <label for="categoriaVenta">Qué vender:</label>
+            <select id="categoriaVenta" name="categoriaVenta"></select>
+            <p><span id="modal-tipo-grano"></span> &mdash; disponible: <span id="modal-stock"></span> sacos</p>
             <label for="cantidadVenta">Cantidad:</label>
             <select id="cantidadVenta" name="cantidadVenta"></select>
-            <p>Ganancia Estimada: <span id="modal-ganancia-estimada">0.00&euro;</span></p>
-            <button onclick="ejecutarVenta()">Confirmar Venta (1 PA)</button>
+            <p>Ganancia Estimada: <span id="modal-ganancia-estimada">0&euro;</span></p>
+            <p id="modal-venta-coste-pa" class="modal-venta-nota"></p>
+            <button onclick="ejecutarVenta()">Confirmar venta</button>
             <button onclick="cerrarModalVenta()">Cancelar</button>
         </div>
     </div>

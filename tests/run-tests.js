@@ -118,43 +118,30 @@ run('computeMarketPrice no baja de 1', () => {
     assert.equal(precio, 1);
 });
 
-run('evaluateGameEnd finaliza por ronda si se cumple PV o contratos', () => {
-    const resultado = rules.evaluateGameEnd({
-        round: 8,
-        maxRounds: 8,
-        targetPV: 20,
-        targetContracts: 8,
-        players: [
-            { puntosVictoria: 20, contratosCompletados: 0, dinero: 1000 },
-            { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
-        ]
-    });
-    assert.equal(resultado.finaliza, true);
-    assert.equal(resultado.motivo, 'ronda');
+run('evaluateGameEnd finaliza solo al acabar la ronda maxRounds', () => {
+    const players = [
+        { puntosVictoria: 20, contratosCompletados: 0, dinero: 1000 },
+        { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
+    ];
+    assert.equal(rules.evaluateGameEnd({ round: 8, maxRounds: 8, players }).finaliza, true);
+    assert.equal(rules.evaluateGameEnd({ round: 8, maxRounds: 8, players }).motivo, 'ronda');
+    // antes de la ronda 8 no finaliza aunque un jugador tenga muchos PV/contratos
+    assert.equal(rules.evaluateGameEnd({ round: 5, maxRounds: 8, players }).finaliza, false);
 });
 
-run('evaluateGameEnd finaliza por doble condicion sin esperar a ronda', () => {
-    const resultado = rules.evaluateGameEnd({
-        round: 3,
-        maxRounds: 8,
-        targetPV: 20,
-        targetContracts: 8,
-        players: [
-            { puntosVictoria: 20, contratosCompletados: 8, dinero: 1000 },
-            { puntosVictoria: 0, contratosCompletados: 0, dinero: 1000 }
-        ]
-    });
-    assert.equal(resultado.finaliza, true);
-    assert.equal(resultado.motivo, 'doble');
-    assert.equal(resultado.jugadorDobleIndex, 0);
-});
-
-run('determineWinner desempata por dinero y luego contratos', () => {
-    const ganador = rules.determineWinner([
-        { nombre: 'A', puntosVictoria: 10, dinero: 2000, contratosCompletados: 1 },
-        { nombre: 'B', puntosVictoria: 10, dinero: 1500, contratosCompletados: 5 }
+run('determineWinner gana el de mas dinero, luego contratos', () => {
+    // mas dinero gana aunque tenga menos PV
+    const g1 = rules.determineWinner([
+        { nombre: 'A', puntosVictoria: 2, dinero: 5000, contratosCompletados: 1 },
+        { nombre: 'B', puntosVictoria: 30, dinero: 3000, contratosCompletados: 8 }
     ]);
-    assert.equal(ganador.nombre, 'A');
+    assert.equal(g1.nombre, 'A');
+    // empate en dinero -> mas contratos
+    const g2 = rules.determineWinner([
+        { nombre: 'A', dinero: 4000, contratosCompletados: 2 },
+        { nombre: 'B', dinero: 4000, contratosCompletados: 6 }
+    ]);
+    assert.equal(g2.nombre, 'B');
 });
 
 run('validateAction vende usando claves reales de inventario', () => {
@@ -248,6 +235,41 @@ run('canStartNextRound detecta cuando todos terminaron', () => {
 run('getInventoryKey construye claves compartidas', () => {
     assert.equal(rules.getInventoryKey('verde', 'A'), 'verde_A');
     assert.equal(rules.getInventoryKey('tostado_artesanal', 'E'), 'tostado_artesanal_E');
+});
+
+run('oxigeno: PEDIR_PRESTAMO legal sin PA una sola vez', () => {
+    const conStock = createContext({
+        players: [createPlayer({ paRestantes: 0, prestamoTomado: false }), createPlayer()],
+        ventaGratisPorTurno: 1
+    });
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, conStock), true);
+
+    const yaTomado = createContext({
+        players: [createPlayer({ paRestantes: 0, prestamoTomado: true }), createPlayer()]
+    });
+    assert.equal(rules.validateAction('PEDIR_PRESTAMO', {}, yaTomado), false);
+});
+
+run('oxigeno: 1a venta del turno legal con 0 PA, la 2a no', () => {
+    const base = { inventario: { verde_A: 3 }, paRestantes: 0 };
+    const gratis = createContext({
+        players: [createPlayer({ ...base, ventasGratisUsadas: 0 }), createPlayer()],
+        ventaGratisPorTurno: 1
+    });
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 3, categoria: 'verde' }, gratis), true);
+
+    const yaVendio = createContext({
+        players: [createPlayer({ ...base, ventasGratisUsadas: 1 }), createPlayer()],
+        ventaGratisPorTurno: 1
+    });
+    assert.equal(rules.validateAction('VENDER', { tipo: 'A', cantidad: 3, categoria: 'verde' }, yaVendio), false);
+});
+
+run('oxigeno: liquidarPrestamos resta la devolucion solo a quien lo tomo', () => {
+    const players = [{ dinero: 10000, prestamoTomado: true }, { dinero: 9000, prestamoTomado: false }];
+    rules.liquidarPrestamos(players, { importe: 3000, devolucion: 3600 });
+    assert.equal(players[0].dinero, 6400);
+    assert.equal(players[1].dinero, 9000);
 });
 
 if (failures > 0) {

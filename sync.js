@@ -49,6 +49,8 @@ class GameSync {
             mejoras: (jugadores || []).map((jugador) => jugador?.mejoras ?? {}),
             paRestantes: (jugadores || []).map((jugador) => jugador?.paRestantes ?? 0),
             parcelas: (jugadores || []).map((jugador) => jugador?.parcelas ?? []),
+            prestamos: (jugadores || []).map((jugador) => !!jugador?.prestamoTomado),
+            ventasGratis: (jugadores || []).map((jugador) => jugador?.ventasGratisUsadas ?? 0),
             pvs: (jugadores || []).map((jugador) => jugador?.puntosVictoria ?? 0),
             ronda: gameState?.rondaActual ?? 0
         });

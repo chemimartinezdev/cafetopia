@@ -18,6 +18,7 @@ function guardarFuncionesOriginales() {
     funcionesOriginales.pasarTurno = window.pasarTurno;
     funcionesOriginales.iniciarRonda = window.iniciarRonda;
     funcionesOriginales.comprarSilo = window.comprarSilo;
+    funcionesOriginales.pedirPrestamo = window.pedirPrestamo;
     funcionesOriginales.construirLoseta = window.construirLoseta;
     funcionesOriginales.investigarVariedad = window.investigarVariedad;
     funcionesOriginales.mejorarInfraestructura = window.mejorarInfraestructura;
@@ -166,9 +167,10 @@ async function ejecutarVentaWrapper() {
 
     // Obtener datos del modal de venta
     const tipo = window.tipoVentaActual;
+    const categoria = window.categoriaVentaActual || 'verde';
     const cantidad = parseInt(document.getElementById('cantidadVenta')?.value || 1);
 
-    return await networkAction('VENDER', { tipo, cantidad });
+    return await networkAction('VENDER', { tipo, cantidad, categoria });
 }
 
 async function intentarCumplirContratoWrapper(contratoId) {
@@ -246,6 +248,18 @@ async function comprarSiloWrapper() {
     }
 
     return await networkAction('COMPRAR_SILO', {});
+}
+
+async function pedirPrestamoWrapper() {
+    if (!gameNetwork || gameNetwork.gameMode === 'local') {
+        const fn = obtenerFuncionOriginal('pedirPrestamo');
+        if (typeof fn === 'function') {
+            return await fn();
+        }
+        return;
+    }
+
+    return await networkAction('PEDIR_PRESTAMO', {});
 }
 
 async function construirLosetaWrapper(tipo, casilla) {
@@ -334,6 +348,7 @@ function aplicarWrappersDeRed() {
     window.pasarTurno = pasarTurnoWrapper;
     window.iniciarRonda = iniciarRondaWrapper;
     window.comprarSilo = comprarSiloWrapper;
+    window.pedirPrestamo = pedirPrestamoWrapper;
     window.construirLoseta = construirLosetaWrapper;
     window.investigarVariedad = investigarVariedadWrapper;
     window.mejorarInfraestructura = mejorarInfraestructuraWrapper;
