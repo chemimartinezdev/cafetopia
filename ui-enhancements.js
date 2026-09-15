@@ -39,12 +39,31 @@
         return null;
     };
 
-    window.addLog = function addLog(mensaje, tipo = 'accion', iconoPersonalizado = null) {
+    // jugadorIndice identifica de quien es la accion, para pintar la linea con el
+    // mismo rojo/azul (--j1/--j2) que el resto de la UI (panel de jugador, turno) y
+    // añadir "- Nombre" al final del mensaje. Reglas:
+    //   - Se pasa explicito (0 o 1) cuando quien llama ya conoce al jugador dueno y
+    //     gameState.jugadorActual NO es fiable en ese momento -- p.ej. avanzarCultivos/
+    //     pagarMantenimiento/cobrarRentaCafeteria iteran ambos jugadores dentro de
+    //     iniciarRonda(), o un ingreso que pertenece al RIVAL (alquiler de tostadora/
+    //     Cafeteria), no a quien ejecuto la accion.
+    //   - Si se omite (undefined), se infiere de gameState.jugadorActual -- correcto en
+    //     la inmensa mayoria de acciones (plantar, vender, contrato...), que se
+    //     ejecutan sobre el jugador activo sin que el turno cambie antes del addLog.
+    //   - null explicito = mensaje de sistema sin dueno (evento de ronda, inicio de
+    //     ronda, fin de partida, contratos expirados): sin color ni sufijo.
+    window.addLog = function addLog(mensaje, tipo = 'accion', iconoPersonalizado = null, jugadorIndice = undefined) {
         const logContainer = document.getElementById('game-log');
         if (!logContainer) return;
 
+        const indice = jugadorIndice === undefined ? window.gameState?.jugadorActual : jugadorIndice;
+        const jugadorDueno = Number.isInteger(indice) ? window.jugadores?.[indice] : null;
+
         const item = document.createElement('p');
         item.classList.add('log-item');
+        if (jugadorDueno) {
+            item.classList.add(indice === 0 ? 'log-item--j1' : 'log-item--j2');
+        }
 
         const colorBase = colorPorTipo[tipo] || '#2c3e50';
         let icono = iconoPersonalizado || iconoPorTipo[tipo] || '\u270F\uFE0F';
@@ -55,8 +74,28 @@
             color = detectado.color;
         }
 
-        item.style.color = color;
-        item.innerHTML = `<span class="log-icon">${icono}</span><span>[R${gameState.rondaActual}] ${mensaje}</span>`;
+        // El color por tipo/mensaje se mantiene en el texto (via inline style); el
+        // color de jugador va aparte, en el borde/fondo de la fila (CSS .log-item--jN),
+        // para que ambas señales convivan sin pisarse.
+        const textoEl = document.createElement('span');
+        textoEl.style.color = color;
+
+        // Si el mensaje ya menciona el nombre del jugador (p.ej. "--- Turno de Chemi
+        // ---") no lo repetimos como sufijo; solo se añade "- Nombre" cuando el texto
+        // no lo trae ya. Separador guion (no parentesis): el nombre del bot ya incluye
+        // parentesis con la dificultad ("Bot (muy dificil)") y anidarlos quedaba feo.
+        const yaMencionaNombre = jugadorDueno && mensaje.includes(jugadorDueno.nombre);
+        const sufijoJugador = (jugadorDueno && !yaMencionaNombre)
+            ? ` <span class="log-jugador">— ${jugadorDueno.nombre}</span>`
+            : '';
+        textoEl.innerHTML = `[R${gameState.rondaActual}] ${mensaje}${sufijoJugador}`;
+
+        const iconoEl = document.createElement('span');
+        iconoEl.classList.add('log-icon');
+        iconoEl.textContent = icono;
+
+        item.appendChild(iconoEl);
+        item.appendChild(textoEl);
         logContainer.prepend(item);
     };
 })();

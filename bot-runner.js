@@ -27,7 +27,14 @@
             multVentaTostado: window.MULT_VENTA_TOSTADO || 1.3,
             ventaGratisPorTurno: window.VENTA_GRATIS_POR_TURNO ?? 1,
             prestamoConfig: window.prestamoConfig || { importe: 3000, devolucion: 3600 },
-            alquilerConfig: window.alquilerConfig || { tostadora: 250, cafeteria: 150 },
+            alquilerConfig: window.alquilerConfig || {
+                tostadora: {
+                    A: { TOSTADO_INDUSTRIAL: 250, TOSTADO_ARTESANAL: 350 },
+                    B: { TOSTADO_INDUSTRIAL: 350, TOSTADO_ARTESANAL: 500 },
+                    E: { TOSTADO_INDUSTRIAL: 450, TOSTADO_ARTESANAL: 600 }
+                },
+                cafeteria: 150
+            },
             nivel: botNivel,
             player,
             playerIndex: botPlayerIndex,

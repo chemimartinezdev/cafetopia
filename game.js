@@ -21,7 +21,7 @@ const gameState = {
     rondaActual: 0,
     partidaIniciada: false,
     partidaFinalizada: false,
-    maxRondas: 8, // La partida termina SIEMPRE al acabar esta ronda; gana quien mas dinero
+    maxRondas: 12, // La partida termina SIEMPRE al acabar esta ronda; gana quien mas dinero
     preciosMercado: {}, // Se recalcula al inicio de cada ronda
     eventoRonda: null,
     modificadoresRonda: {},
@@ -158,7 +158,11 @@ const variedades = {
         costePlantacion: 500,
         tiempoCrecimiento: 1,
         produccionSacos: 5,
-        precioVentaEmergencia: 60,  // Antes 100 - Pérdida de 20€/saco
+        // Recalibracion sept. 2026 (v2): el multiplicador de mercado (oferta x ronda x
+        // competencia) puede bajar hasta 0.665x en sobreoferta extrema, o ~0.81x en
+        // condiciones normales. 160€ base asegura +20-30% de margen sobre el coste real
+        // (100€/saco = 500/5) en el caso normal, sin disparar el peor caso extremo.
+        precioVentaEmergencia: 160,  // antes 60 - daba perdida (100€ coste vs 60€ venta)
         costeAlmacenamiento: 20  // Coste por saco por ronda
     },
     [ARABICA]: {  // 'B' - Arábica
@@ -166,18 +170,20 @@ const variedades = {
         costePlantacion: 1000,
         tiempoCrecimiento: 2,
         produccionSacos: 3,
-        precioVentaEmergencia: 200,  // Antes 250 - Pérdida de 100€/saco
+        // coste real 333€/saco (1000/3); 530€ base asegura +20-30% en caso normal.
+        precioVentaEmergencia: 530,  // antes 200 - daba perdida (333€ coste vs 200€ venta)
         costeAlmacenamiento: 30  // Coste por saco por ronda
     },
     [GEISHA]: {  // 'E' - Geisha
         nombre: "Geisha",
         // Recalibracion sept. 2026: Geisha era inviable en contratos (1 saco/parcela,
         // 4 rondas, 3000€). Ahora 2 sacos/parcela y 3 rondas -> coste/saco 1000€
-        // (2000/2), producir 5 = 3 plantaciones = 6000€ y cerrable en 8 rondas.
+        // (2000/2), producir 5 = 3 plantaciones = 6000€ y cerrable en 12 rondas.
         costePlantacion: 2000,       // antes 3000
         tiempoCrecimiento: 3,        // antes 4
         produccionSacos: 2,          // antes 1
-        precioVentaEmergencia: 300,  // antes 400 (el doble de produccion satura antes el mercado)
+        // coste real 1000€/saco (2000/2); 1600€ base asegura +20-30% en caso normal.
+        precioVentaEmergencia: 1600, // antes 300 - daba perdida enorme (1000€ coste vs 300€ venta)
         costeAlmacenamiento: 40      // antes 50
     },
     [BLEND]: {  // 'M' - Blend de la Casa (NO cultivable)
@@ -185,7 +191,11 @@ const variedades = {
         costePlantacion: null,       // no se planta: validateAction PLANTAR lo rechaza por costePlantacion null
         tiempoCrecimiento: null,
         produccionSacos: 0,
-        precioVentaEmergencia: 260,  // Entre Arabica (200) y Geisha (400); su propio mercado, menos saturado
+        // No se planta: coste real son los ingredientes (2 Robusta + 1 Arabica ~=178€/saco)
+        // mas la barrera de entrada (Laboratorio + investigar receta, 2000€). Se mantiene
+        // el orden Robusta < Arabica < Blend < Geisha para que la inversion en Blend
+        // rinda claramente por encima de plantar Arabica.
+        precioVentaEmergencia: 1000, // Entre Arabica (530) y Geisha (1600)
         costeAlmacenamiento: 35      // Entre Arabica (30) y Geisha (50); cuenta para el exceso de almacen
     }
 };
@@ -240,7 +250,7 @@ const paisesConfig = {
         bandera: "flag_colombia.png",
         bonusTexto: "Arábica: +40€/saco al vender en el mercado de emergencia",
         lore: "Construyó su identidad cafetera entera alrededor del Arábica lavado de alta calidad, con marca país reconocida mundialmente. Ese prestigio se paga mejor.",
-        overridesVariedades: { [ARABICA]: { precioVentaEmergencia: 240 } }
+        overridesVariedades: { [ARABICA]: { precioVentaEmergencia: 570 } }  // base 530 + 40
     },
     INDONESIA: {
         nombre: "Indonesia",
@@ -252,9 +262,13 @@ const paisesConfig = {
     ETIOPIA: {
         nombre: "Etiopía",
         bandera: "flag_etiopia.png",
-        bonusTexto: "Geisha: plantar 3000€ → 2500€",
+        bonusTexto: "Geisha: plantar 2000€ → 1600€",
         lore: "Cuna genética del café: todas las variedades Arábica del mundo, la Geisha incluida, descienden de bosques etíopes. Cultivar variedades finas allí es más natural y barato.",
-        overridesVariedades: { [GEISHA]: { costePlantacion: 2500 } }
+        // Recalibracion sept. 2026 (v2): el bonusTexto original ("3000->2500") y el
+        // override (2500) quedaron desfasados cuando el costePlantacion base de Geisha
+        // bajo de 3000 a 2000 (ver GEISHA en variedades) - Etiopia terminaba ENCARECIENDO
+        // la Geisha 500€ en vez de abaratarla. Mismo descuento relativo (400€) sobre el base actual.
+        overridesVariedades: { [GEISHA]: { costePlantacion: 1600 } }
     },
     UGANDA: {
         nombre: "Uganda",
@@ -273,9 +287,16 @@ const paisesConfig = {
     HONDURAS: {
         nombre: "Honduras",
         bandera: "flag_honduras.png",
-        bonusTexto: "Arábica: crece en 1 ronda en vez de 2",
+        // Balance sept. 2026: tiempoCrecimiento 2->1 duplicaba los ciclos de cosecha de
+        // Arabica por ronda sin coste alguno (bonus de "tiempo", el recurso mas escaso
+        // del juego), muy por encima del resto de paises (descuentos puntuales o +20%
+        // de produccion). Se sube costePlantacion 1000->2000€ para igualar el coste
+        // efectivo por saco-ronda al de la Arabica base (1000€/2 rondas = 2000€/1 ronda
+        // al mismo ritmo de sacos/ronda): sigue siendo mas RAPIDA (interesante si el
+        // dinero no es el limitante), pero ya no es objetivamente mejor.
+        bonusTexto: "Arábica: crece en 1 ronda en vez de 2 (cuesta 2000€ en vez de 1000€)",
         lore: "Mayor productor de Centroamérica y de los que más rápido ha crecido en volumen en dos décadas, con ciclos de cultivo optimizados y alta densidad de plantación.",
-        overridesVariedades: { [ARABICA]: { tiempoCrecimiento: 1 } }
+        overridesVariedades: { [ARABICA]: { tiempoCrecimiento: 1, costePlantacion: 2000 } }
     }
 };
 
@@ -314,12 +335,16 @@ const infraestructuraConfig = {
     tipos: {
         CAFETERIA: {
             nombre: "Cafetería Propia",
-            costeConstruccion: 8000,
+            // Balance sept. 2026 (2a vuelta): a 8000€ el coste original NO se amortizaba
+            // en la partida solo con la renta (7 cobros x 500€ = 3500€, menos de la
+            // mitad) pese a lo que decia el comentario viejo. Bajado a 2000€: las 7
+            // rentas posibles (rondas 2-8) cubren el coste exacto en 4 rondas, y el
+            // bono por saco vendido queda como beneficio neto extra encima.
+            costeConstruccion: 2000,
             bonoVentaVerdePorSaco: 15,  // Antes +20% venta café verde; ahora fijo en EUR/saco
-            // Ingreso pasivo (recalibracion sept. 2026): +500€ automaticos al iniciar cada
-            // ronda >=2 si tienes la loseta. Amortiza los 8000€ en ~4 rondas si la construyes
-            // pronto -> la convierte en inversion de renta, no solo en bono por transaccion.
-            // La mejora cafeteria_plus del Taller NO dobla la renta (solo bonoVentaVerdePorSaco).
+            // Ingreso pasivo: +500€ automaticos al iniciar cada ronda >=2 si tienes la
+            // loseta. La mejora cafeteria_plus del Taller NO dobla la renta (solo
+            // bonoVentaVerdePorSaco).
             rentaPorRonda: 500
         },
         CENTRO_PROCESAMIENTO: {
@@ -359,8 +384,8 @@ window.infraestructuraConfig = infraestructuraConfig;
 // (salvo las marcadas `unico`). Aplica un DELTA entero permanente sobre una variedad
 // del jugador, que se acumula en jugador.mejoras.variedades y lo SUMA
 // rules.getVariedadesJugador encima de base+pais (nunca reemplaza). Numeros
-// calibrados contra: dinero inicial 5000€, plantar Robusta 500€/Arabica
-// 1000€/Geisha 3000€, contratos 150-11500€, silo 2500€, losetas 4000-8000€.
+// calibrados contra: dinero inicial 6000€, plantar Robusta 500€/Arabica
+// 1000€/Geisha 2000€, contratos 150-11500€, silo 2500€, losetas 2000-6000€.
 // Coste 1200€/mejora ≈ pago de un contrato pequeno-mediano: tras construir el
 // Laboratorio (5000€) el jugador necesita ingresos de contratos antes de investigar.
 const investigacionVariedadesConfig = {
@@ -517,9 +542,20 @@ window.prestamoConfig = prestamoConfig;
 // variedad) o la Cafeteria y tu no, puedes usarla pagando una tarifa fija POR USO que
 // va integra al dueño. No hay negociacion: el dueño no puede negarse ni fijar precio.
 //   - tostadora: se suma al coste de PROCESAR_CAFE (ademas del coste de procesado normal).
+//     La tarifa depende del GRANO (proporcional al coste de montar esa tostadora: Robusta
+//     1500€ · Arabica 2000€ · Geisha 2500€) y del PROCESO (artesanal > industrial, porque
+//     el tostado artesanal paga mas por saco en los contratos que el industrial - ver
+//     plantillasContratos: Arabica artesanal ~1017€/saco vs industrial ~893-972€/saco).
 //   - cafeteria: al vender VERDE cobras el bonoVentaVerdePorSaco base (15€/saco) pero
 //     pagas esta tarifa al dueño (neto positivo a partir de ~10 sacos).
-const alquilerConfig = { tostadora: 250, cafeteria: 150 };
+const alquilerConfig = {
+    tostadora: {
+        [ROBUSTA]: { TOSTADO_INDUSTRIAL: 250, TOSTADO_ARTESANAL: 350 },
+        [ARABICA]: { TOSTADO_INDUSTRIAL: 350, TOSTADO_ARTESANAL: 500 },
+        [GEISHA]:  { TOSTADO_INDUSTRIAL: 450, TOSTADO_ARTESANAL: 600 }
+    },
+    cafeteria: 150
+};
 window.alquilerConfig = alquilerConfig;
 
 // ===================================

@@ -174,7 +174,7 @@ function iniciarModoBot() {
         '5': 'muy_dificil'
     };
     const etiquetas = '1) Muy facil\n2) Facil\n3) Medio\n4) Dificil\n5) Muy dificil';
-    const eleccion = prompt(`Elige la dificultad del bot:\n${etiquetas}`, '3');
+    const eleccion = prompt(`Elige la dificultad del bot:\n${etiquetas}`, '5');
     if (!eleccion) return;
 
     const nivel = niveles[eleccion.trim()];

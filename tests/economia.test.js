@@ -101,9 +101,18 @@ test('Geisha es viable: producir 5 sacos = 3 plantaciones = 6000 euros', () => {
 // Replica de las consts de game.js (mantener sincronizadas a mano al recalibrar).
 const PRESTAMO = { importe: 3000, devolucion: 3600 };
 const RENTA_CAFETERIA = 500;
-const COSTE_CAFETERIA = 8000;
-const MAX_RONDAS = 8;
-const ALQUILER = { tostadora: 250, cafeteria: 150 };
+const COSTE_CAFETERIA = 2000;  // sept. 2026 (2a vuelta): 8000€ no se amortizaba en la partida
+const MAX_RONDAS = 12;
+// sept. 2026 (v2): la tarifa depende del grano (proporcional al coste de su tostadora)
+// y del proceso (artesanal > industrial, paga mas por saco en los contratos).
+const ALQUILER = {
+    tostadora: {
+        A: { TOSTADO_INDUSTRIAL: 250, TOSTADO_ARTESANAL: 350 },
+        B: { TOSTADO_INDUSTRIAL: 350, TOSTADO_ARTESANAL: 500 },
+        E: { TOSTADO_INDUSTRIAL: 450, TOSTADO_ARTESANAL: 600 }
+    },
+    cafeteria: 150
+};
 
 test('el prestamo tiene interes positivo (no es dinero gratis)', () => {
     assert.ok(PRESTAMO.devolucion > PRESTAMO.importe);
@@ -111,26 +120,44 @@ test('el prestamo tiene interes positivo (no es dinero gratis)', () => {
     assert.ok(interes >= 300 && interes <= 900, `interes ${interes} fuera de rango razonable`);
 });
 
-test('la renta de la Cafeteria se amortiza dentro de la partida', () => {
-    // renta cobrada en las rondas 2..8 = 7 cobros
+test('la renta de la Cafeteria amortiza el coste de construccion dentro de la partida', () => {
+    // renta cobrada en las rondas 2..12 = 11 cobros
     const rentaTotal = RENTA_CAFETERIA * (MAX_RONDAS - 1);
-    assert.ok(rentaTotal < COSTE_CAFETERIA, 'la renta sola no deberia pagar la loseta entera (seria demasiado)');
-    assert.ok(rentaTotal >= COSTE_CAFETERIA * 0.4, `renta total ${rentaTotal} amortiza menos del 40% de la loseta`);
+    const rondasParaAmortizar = COSTE_CAFETERIA / RENTA_CAFETERIA;
+    assert.ok(rentaTotal >= COSTE_CAFETERIA,
+        `la renta sola (${rentaTotal}€ en 11 rondas) deberia cubrir el coste de construccion (${COSTE_CAFETERIA}€)`);
+    assert.equal(rondasParaAmortizar, 4, 'se amortiza en 4 rondas exactas, no antes ni mucho despues');
 });
 
 test('alquilar la tostadora del rival: la tarifa que pagas es la que cobra el dueño (suma cero)', () => {
+    const tarifa = ALQUILER.tostadora.A.TOSTADO_ARTESANAL;
     const dueno = { dinero: 1000 };
     const inquilino = { dinero: 1000 };
     const costeProcesado = 5 * 35;  // 1 lote artesanal
-    inquilino.dinero -= costeProcesado + ALQUILER.tostadora;
-    dueno.dinero += ALQUILER.tostadora;
+    inquilino.dinero -= costeProcesado + tarifa;
+    dueno.dinero += tarifa;
     // el dinero que sale del inquilino por la tarifa == el que entra al dueño
-    assert.equal(dueno.dinero, 1000 + ALQUILER.tostadora);
-    assert.equal(inquilino.dinero, 1000 - costeProcesado - ALQUILER.tostadora);
+    assert.equal(dueno.dinero, 1000 + tarifa);
+    assert.equal(inquilino.dinero, 1000 - costeProcesado - tarifa);
 });
 
-test('la tarifa de alquiler es menor que montar la tostadora propia', () => {
+test('la tarifa de alquiler es menor que montar la tostadora propia (todos los granos y procesos)', () => {
     // alquilar debe ser un parche caro por uso, nunca mejor que comprar la maquina
-    const tostadoraMasBarata = 1500;  // Robusta
-    assert.ok(ALQUILER.tostadora < tostadoraMasBarata);
+    const costeTostadora = { A: 1500, B: 2000, E: 2500 };
+    Object.entries(ALQUILER.tostadora).forEach(([grano, porProceso]) => {
+        Object.entries(porProceso).forEach(([proceso, tarifa]) => {
+            assert.ok(tarifa < costeTostadora[grano],
+                `${grano}/${proceso}: tarifa ${tarifa} deberia ser menor que la tostadora (${costeTostadora[grano]})`);
+        });
+    });
+});
+
+test('el alquiler de tostadora escala por grano (Robusta < Arabica < Geisha) y por proceso (industrial < artesanal)', () => {
+    ['TOSTADO_INDUSTRIAL', 'TOSTADO_ARTESANAL'].forEach((proceso) => {
+        assert.ok(ALQUILER.tostadora.A[proceso] < ALQUILER.tostadora.B[proceso]);
+        assert.ok(ALQUILER.tostadora.B[proceso] < ALQUILER.tostadora.E[proceso]);
+    });
+    ['A', 'B', 'E'].forEach((grano) => {
+        assert.ok(ALQUILER.tostadora[grano].TOSTADO_INDUSTRIAL < ALQUILER.tostadora[grano].TOSTADO_ARTESANAL);
+    });
 });

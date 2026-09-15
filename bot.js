@@ -87,13 +87,13 @@
     function candidatasProcesarCafe(context) {
         const { player, players, playerIndex, varieties, processes } = context;
         const procesosJugador = rules.getProcesosJugador(player, processes);
-        const tarifaAlquiler = Number.isFinite(context.alquilerConfig?.tostadora) ? context.alquilerConfig.tostadora : 0;
         const candidatas = [];
         Object.keys(varieties).forEach((tipoGrano) => {
             const stock = player.inventario?.[getInventoryKey('verde', tipoGrano)] || 0;
             if (stock <= 0) return;
             // Si no tiene la tostadora propia pero un rival si, procesar sale mas caro
-            // (coste de procesado + tarifa de alquiler que cobra el dueño).
+            // (coste de procesado + tarifa de alquiler que cobra el dueño, que depende
+            // del grano y del proceso: alquilerConfig.tostadora[grano][proceso]).
             const propia = rules.hasRoaster(player, tipoGrano);
             const alquila = !propia && rules.getRivalConInstalacion(players, playerIndex, 'tostadora', tipoGrano) !== -1;
             Object.keys(processes).forEach((tipoProceso) => {
@@ -101,6 +101,7 @@
                 if (process.esBlend) return; // el blend es una accion propia (MEZCLAR_BLEND), no PROCESAR_CAFE
                 const capacidad = rules.getProcessingCapacity(process, stock);
                 if (capacidad <= 0) return;
+                const tarifaAlquiler = context.alquilerConfig?.tostadora?.[tipoGrano]?.[tipoProceso] ?? 0;
                 const coste = rules.getProcessingCost(process, capacidad) + (alquila ? tarifaAlquiler : 0);
                 candidatas.push({
                     actionType: 'PROCESAR_CAFE',

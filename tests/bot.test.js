@@ -30,7 +30,7 @@ const INFRAESTRUCTURA_CONFIG = {
     limiteLosetas: 4,
     bonoAdyacencia: 150,
     tipos: {
-        CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 },
+        CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 2000, bonoVentaVerdePorSaco: 15 },
         CENTRO_PROCESAMIENTO: { nombre: 'Centro de Procesamiento', costeConstruccion: 6000, descuentoProcesadoPorSaco: 10 },
         ALMACEN_AMPLIADO: { nombre: 'Almacén Ampliado', costeConstruccion: 4000, bonoCapacidadSacos: 50 }
     }
@@ -103,7 +103,14 @@ function createContext(overrides = {}) {
         multVentaTostado: 1.3,
         ventaGratisPorTurno: 1,
         prestamoConfig: { importe: 3000, devolucion: 3600 },
-        alquilerConfig: { tostadora: 250, cafeteria: 150 },
+        alquilerConfig: {
+            tostadora: {
+                A: { TOSTADO_INDUSTRIAL: 250, TOSTADO_ARTESANAL: 350 },
+                B: { TOSTADO_INDUSTRIAL: 350, TOSTADO_ARTESANAL: 500 },
+                E: { TOSTADO_INDUSTRIAL: 450, TOSTADO_ARTESANAL: 600 }
+            },
+            cafeteria: 150
+        },
         player,
         playerIndex: 0,
         players: [player, createPlayer()],
@@ -533,9 +540,9 @@ test('el bot genera candidata de PROCESAR con la tostadora del rival cuando no t
         .filter((a) => a.actionType === 'PROCESAR_CAFE' && a.actionData.tipoGrano === 'A');
     assert.ok(procesar.length > 0, 'no genero candidata de procesar con tostadora ajena');
     assert.ok(procesar.every((c) => c.alquilaTostadora === true));
-    // el coste incluye la tarifa de alquiler (250): capacidad 10 (verde_A) * 35 + tarifa
+    // el coste incluye la tarifa de alquiler (Robusta+artesanal: 350€): capacidad 10 (verde_A) * 35 + tarifa
     const artesanal = procesar.find((c) => c.actionData.tipoProceso === 'TOSTADO_ARTESANAL');
-    assert.equal(artesanal.coste, 10 * 35 + 250);
+    assert.equal(artesanal.coste, 10 * 35 + 350);
 });
 
 test('candidatasVender marca la 1a venta del turno como gratis', () => {

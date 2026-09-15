@@ -953,6 +953,7 @@ h1 {
 
 /* Botones de plantar con imágenes */
 .btn-plantar {
+    position: relative;
     padding: 0;
     background: none;
     border: 3px solid transparent;
@@ -961,7 +962,7 @@ h1 {
     transition: all 0.3s ease;
     box-shadow: 0 3px 6px rgba(0,0,0,0.3);
     width: 50%;
-    max-width: 150px;
+    max-width: 75px;
 }
 
 .btn-plantar img {
@@ -969,6 +970,32 @@ h1 {
     width: 100%;
     height: auto;
     border-radius: 8px;
+}
+
+/* Coste y rondas ya no van "quemados" en el PNG (public/plantar.*.variable.png dejan
+   el panel inferior en blanco): se pintan aqui encima, calculados por pais del jugador
+   activo (rules.getVariedadesJugador) en actualizarTitulosBotonesPlantar (actions.js).
+   Posicion en % sobre el panel gris de la imagen (255x399, mismo recorte en las 3). */
+.btn-plantar-datos {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 6%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.15;
+    pointer-events: none;
+    color: #2c2c2c;
+}
+
+.btn-plantar-datos .btn-plantar-coste {
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.btn-plantar-datos .btn-plantar-rondas {
+    font-size: 0.55rem;
 }
 
 .btn-plantar:hover:not([disabled]) {
@@ -1087,7 +1114,9 @@ h1 {
 /* Estilos del log */
 .log-item {
     border-bottom: 1px solid #e9ecef;
-    padding: 8px 0;
+    border-left: 4px solid transparent;
+    padding: 8px 10px;
+    margin: 0 -10px;
     font-size: 0.9em;
     line-height: 1.5;
     display: flex;
@@ -1097,6 +1126,34 @@ h1 {
 
 .log-item:last-child {
     border-bottom: none;
+}
+
+/* Una linea por jugador: mismo rojo/azul (--j1/--j2) que el panel de jugador y el
+   turno, para reconocer de un vistazo quien hizo cada accion sin leer el nombre. Los
+   mensajes de sistema (ronda, eventos, fin de partida) no llevan estas clases. */
+.log-item--j1 {
+    border-left-color: var(--j1);
+    background: #fdf0ee; /* fallback plano si color-mix() no esta soportado */
+    background: color-mix(in srgb, var(--j1) 6%, transparent);
+}
+
+.log-item--j2 {
+    border-left-color: var(--j2);
+    background: #eaf3fb;
+    background: color-mix(in srgb, var(--j2) 6%, transparent);
+}
+
+.log-jugador {
+    font-weight: 600;
+    opacity: 0.75;
+}
+
+.log-item--j1 .log-jugador {
+    color: var(--j1);
+}
+
+.log-item--j2 .log-jugador {
+    color: var(--j2);
 }
 
 .log-icon {

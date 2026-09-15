@@ -130,13 +130,14 @@
     // se paga al vender; este track es solo la version "carta/tablero" de ese numero,
     // para que en mesa fisica haya un marcador que se mueva por casillas legibles en
     // vez de tener que leer un valor con decimales encadenados. Los limites cubren el
-    // rango real observado (oferta x ronda x competencia x evento) para basePrice
-    // 60/200/400 (Robusta/Arabica/Geisha).
+    // rango real observado (oferta x ronda x competencia, sin evento) para basePrice
+    // 160/530/1600/1000 (Robusta/Arabica/Geisha/Blend): multiplicador de 0.665x
+    // (sobreoferta+competencia max) a 1.449x (oferta baja+ronda tardia+sin competencia).
     const MARKET_TRACK_CASILLAS = {
-        A: [30, 45, 55, 65, 75, 90, 105, 125],
-        B: [95, 135, 165, 195, 225, 260, 310, 410],
-        E: [180, 230, 270, 310, 350, 390, 430, 480],  // sept. 2026: basePrice Geisha 300, rango real ~200-435
-        M: [130, 180, 220, 260, 300, 350, 420, 560]   // Blend, basePrice 260 (entre B y E)
+        A: [105, 125, 145, 160, 180, 200, 215, 235],
+        B: [350, 410, 460, 500, 540, 590, 650, 770],
+        E: [1060, 1250, 1400, 1550, 1700, 1900, 2100, 2320],  // sept. 2026 (v2): basePrice Geisha 1600
+        M: [665, 780, 880, 970, 1060, 1170, 1300, 1450]       // Blend, basePrice 1000 (entre B y E)
     };
 
     function getMarketTrack(variety) {
@@ -520,9 +521,11 @@
                 const loteEntrada = process?.loteEntrada || 1;
                 // Puede tostar con tostadora propia o, si no la tiene, ALQUILANDO la del
                 // rival (oxigeno economico sept. 2026): en ese caso el coste incluye la
-                // tarifa fija de alquiler (alquilerConfig.tostadora), que cobra el dueño.
+                // tarifa fija de alquiler (alquilerConfig.tostadora[grano][proceso]), que
+                // cobra el dueño. Depende del grano y de si el proceso es artesanal o
+                // industrial (v2 sept. 2026: antes era una tarifa plana de 250€).
                 const tostadoraPropia = hasRoaster(player, tipoGrano);
-                const tarifaAlquiler = Number.isFinite(context?.alquilerConfig?.tostadora) ? context.alquilerConfig.tostadora : 0;
+                const tarifaAlquiler = context?.alquilerConfig?.tostadora?.[tipoGrano]?.[tipoProceso] ?? 0;
                 const rivalConTostadora = tostadoraPropia ? -1
                     : getRivalConInstalacion(players, playerIndex, 'tostadora', tipoGrano);
                 const puedeTostar = tostadoraPropia || rivalConTostadora !== -1;

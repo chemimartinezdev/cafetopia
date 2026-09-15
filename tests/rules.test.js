@@ -97,7 +97,7 @@ test('getMarketTrackIndex devuelve la casilla mas cercana al precio real', () =>
 });
 
 test('getMarketTrackIndex es estable dentro del rango tipico de computeMarketPrice', () => {
-    const bases = { A: 60, B: 200, E: 300 };
+    const bases = { A: 160, B: 530, E: 1600 };
     ['A', 'B', 'E'].forEach((variety) => {
         const indices = new Set();
         [0, 3, 5, 7, 9, 12, 20].forEach((stockTotal) => {
@@ -251,6 +251,23 @@ test('getVariedadesJugador sin campo mejoras se comporta como antes', () => {
     assert.deepEqual(rules.getVariedadesJugador(jugador, BASE_VARIETIES), BASE_VARIETIES);
 });
 
+// Balance sept. 2026: Honduras (Arabica crece en 1 ronda en vez de 2) no debe salir
+// mas barata por saco-ronda que la Arabica base -- si no, es objetivamente mejor que
+// jugar sin pais, a diferencia del resto de bonus (descuentos puntuales o +produccion).
+test('Honduras: coste por saco-ronda de Arabica no es mejor que la base', () => {
+    const honduras = { paisConfig: { overridesVariedades: { B: { tiempoCrecimiento: 1, costePlantacion: 2000 } } } };
+    const base = rules.getVariedadesJugador({ paisConfig: null }, BASE_VARIETIES).B;
+    const conHonduras = rules.getVariedadesJugador(honduras, BASE_VARIETIES).B;
+
+    const costePorSacoRondaBase = base.costePlantacion / base.produccionSacos / base.tiempoCrecimiento;
+    const costePorSacoRondaHonduras = conHonduras.costePlantacion / conHonduras.produccionSacos / conHonduras.tiempoCrecimiento;
+
+    assert.equal(conHonduras.tiempoCrecimiento, 1);        // sigue siendo mas rapida...
+    assert.equal(conHonduras.produccionSacos, base.produccionSacos);
+    assert.ok(costePorSacoRondaHonduras >= costePorSacoRondaBase - 0.001,
+        `Honduras sale mas barata por saco-ronda (${costePorSacoRondaHonduras} < ${costePorSacoRondaBase}): sigue desequilibrada`);
+});
+
 test('getProcesosJugador suma delta de mejora (loteSalida) sobre base+pais', () => {
     const jugador = { paisConfig: null, mejoras: { procesos: { TOSTADO_INDUSTRIAL: { loteSalida: 1 } } } };
     const resultado = rules.getProcesosJugador(jugador, BASE_PROCESSES);
@@ -392,7 +409,7 @@ test('getLimiteSilos suma el delta de mejoras del Taller', () => {
 
 test('getInfraTipoConfig dobla el efecto de una loseta con la mejora del Taller', () => {
     const player = { mejoras: { infra: { CAFETERIA: { bonoVentaVerdePorSaco: 15 } } } };
-    const base = { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 };
+    const base = { nombre: 'Cafetería Propia', costeConstruccion: 2000, bonoVentaVerdePorSaco: 15 };
     assert.equal(rules.getInfraTipoConfig(player, 'CAFETERIA', base).bonoVentaVerdePorSaco, 30);
     // sin mejora, la config sale igual
     assert.equal(rules.getInfraTipoConfig({}, 'CAFETERIA', base).bonoVentaVerdePorSaco, 15);
@@ -583,7 +600,14 @@ function ctxOxigeno(playerOverrides = {}, extra = {}) {
         roasterCosts: BASE_ROASTER_COSTS,
         contracts: [],
         ventaGratisPorTurno: 1,
-        alquilerConfig: { tostadora: 250, cafeteria: 150 },
+        alquilerConfig: {
+            tostadora: {
+                A: { TOSTADO_INDUSTRIAL: 250, TOSTADO_ARTESANAL: 350 },
+                B: { TOSTADO_INDUSTRIAL: 350, TOSTADO_ARTESANAL: 500 },
+                E: { TOSTADO_INDUSTRIAL: 450, TOSTADO_ARTESANAL: 600 }
+            },
+            cafeteria: 150
+        },
         ...extra.context
     };
 }

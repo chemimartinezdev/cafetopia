@@ -26,7 +26,7 @@ const infraestructuraConfig = {
     limiteLosetas: 4,
     bonoAdyacencia: 150,
     tipos: {
-        CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 8000, bonoVentaVerdePorSaco: 15 },
+        CAFETERIA: { nombre: 'Cafetería Propia', costeConstruccion: 2000, bonoVentaVerdePorSaco: 15 },
         CENTRO_PROCESAMIENTO: { nombre: 'Centro de Procesamiento', costeConstruccion: 6000, descuentoProcesadoPorSaco: 10 },
         ALMACEN_AMPLIADO: { nombre: 'Almacén Ampliado', costeConstruccion: 4000, bonoCapacidadSacos: 50 }
     }
@@ -441,7 +441,14 @@ test('valida PROCESAR_CAFE alquilando la tostadora del rival', () => {
     const rival = createPlayer({ activos: { tostadoras: { A: true, B: false, E: false } } });
     const ctx = createContext({
         players: [bot0, rival],
-        alquilerConfig: { tostadora: 250, cafeteria: 150 }
+        alquilerConfig: {
+            tostadora: {
+                A: { TOSTADO_INDUSTRIAL: 250, TOSTADO_ARTESANAL: 350 },
+                B: { TOSTADO_INDUSTRIAL: 350, TOSTADO_ARTESANAL: 500 },
+                E: { TOSTADO_INDUSTRIAL: 450, TOSTADO_ARTESANAL: 600 }
+            },
+            cafeteria: 150
+        }
     });
     assert.equal(
         rules.validateAction('PROCESAR_CAFE', { tipoGrano: 'A', tipoProceso: 'TOSTADO_ARTESANAL', cantidad: 10 }, ctx),

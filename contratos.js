@@ -2,11 +2,11 @@
 // plantillasContratos (cantidad/tipo/granos/pagos fijos) vive en game.js junto a
 // variedades/procesos: son todas "cartas impresas" del mismo tipo de dato constante.
 
-// Sistema de contratos compartidos: 4 temporales + 2 permanentes
-const CONTRATOS_TEMPORALES = 4;
+// Sistema de contratos compartidos: 6 temporales (2 pequeños + 2 medianos + 2 grandes) + 2 permanentes
+const CONTRATOS_TEMPORALES = 6;
 const CONTRATOS_PERMANENTES = 2;
 const TOTAL_CONTRATOS_OBJETIVO = CONTRATOS_TEMPORALES + CONTRATOS_PERMANENTES;
-const objetivosContratos = { pequenos: 2, medianos: 2, grandes: 2 }; // Distribución inicial
+const objetivosContratos = { pequenos: 2, medianos: 2, grandes: 2 }; // Cuota fija por categoría
 const DURACION_ANIMACION_CONTRATO = 2300;
 let contadorContratos = 0;
 const esperar = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,15 +66,26 @@ function generarContratos() {
 
   console.log(`📊 Estado actual: ${conteoTemporales} temporales, ${conteoPermanentes} permanentes`);
 
-  // Generar contratos temporales faltantes (4 total)
+  // Generar contratos temporales faltantes respetando la cuota fija por categoría
+  // (objetivosContratos: 2 pequeños + 2 medianos + 2 grandes = 6 total), en vez de
+  // repartir ciclicamente sin mirar que categorias ya estan cubiertas.
   const temporalesFaltantes = CONTRATOS_TEMPORALES - conteoTemporales;
   if (temporalesFaltantes > 0) {
     console.log(`📝 Generando ${temporalesFaltantes} contratos temporales`);
 
     for (let i = 0; i < temporalesFaltantes; i++) {
-      // Distribuir entre categorías
-      const categorias = ['pequenos', 'medianos', 'grandes'];
-      const categoria = categorias[i % categorias.length];
+      const conteoPorCategoria = { pequenos: 0, medianos: 0, grandes: 0 };
+      contratosDisponibles
+        .filter((c) => !c.esPermanente)
+        .forEach((c) => { conteoPorCategoria[c.categoria]++; });
+
+      // Categoria con mas hueco libre respecto a su cuota (empate -> orden fijo)
+      const categoria = ['pequenos', 'medianos', 'grandes'].reduce((mejor, cat) => {
+        const huecoCat = objetivosContratos[cat] - conteoPorCategoria[cat];
+        const huecoMejor = objetivosContratos[mejor] - conteoPorCategoria[mejor];
+        return huecoCat > huecoMejor ? cat : mejor;
+      }, 'pequenos');
+
       const nuevoContrato = crearContrato(categoria, false);
       contratosDisponibles.push(nuevoContrato);
       console.log(`✅ Temporal creado: ${nuevoContrato.nombre} (caduca ronda ${nuevoContrato.rondaExpira})`);
@@ -269,7 +280,7 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
       );
       return false;
     }
-    tarifaAlquilerTostadora = window.alquilerConfig?.tostadora || 0;
+    tarifaAlquilerTostadora = window.alquilerConfig?.tostadora?.[tipoGrano]?.[tipoProceso] || 0;
   }
 
   if (jugador.paRestantes < proceso.paRequeridos) {
@@ -336,7 +347,7 @@ async function procesarCafe(tipoGrano, tipoProceso, cantidadForzada = null) {
   if (idxRivalTostadora !== -1 && tarifaAlquilerTostadora > 0) {
     jugadores[idxRivalTostadora].dinero += tarifaAlquilerTostadora;
     addLog(`🔧 Alquilas la tostadora de ${jugadores[idxRivalTostadora].nombre}: le pagas ${tarifaAlquilerTostadora}€ por el uso.`, 'gasto');
-    addLog(`${jugadores[idxRivalTostadora].nombre} cobra ${tarifaAlquilerTostadora}€ por el uso de su tostadora de ${variedades[tipoGrano].nombre}.`, 'ganancia');
+    addLog(`Cobra ${tarifaAlquilerTostadora}€ por el uso de su tostadora de ${variedades[tipoGrano].nombre}.`, 'ganancia', null, idxRivalTostadora);
   }
 
   // Produccion final: ratio de la receta + penalizacion del evento Huelga (mitigada
@@ -587,7 +598,7 @@ async function avanzarContratos() {
     window.contratosDisponibles = contratosDisponibles;
 
     const nombresExpirados = contratosExpirados.map(c => c.nombre).join(", ");
-    addLog(`❌ Contratos temporales expirados: ${nombresExpirados}`, 'alerta');
+    addLog(`❌ Contratos temporales expirados: ${nombresExpirados}`, 'alerta', null, null);
   }
 
   console.log(`📦 Contratos después de expirar: ${contratosDisponibles.length}`);

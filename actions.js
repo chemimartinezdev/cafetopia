@@ -30,12 +30,12 @@ function gastarPAyCambiarTurno(jugador, cantidad = 1) {
 
     // Si el jugador se quedó sin PA, verificar si todos terminaron
     if (jugador.paRestantes === 0) {
-        addLog(`${jugador.nombre} ha gastado todos sus PA.`, 'info');
+        addLog(`${jugador.nombre} ha gastado todos sus PA.`, 'info', null, jugadores.indexOf(jugador));
 
         if (todosJugadoresHanTerminado()) {
             const finalizo = verificarFinDePartida();
             if (!finalizo) {
-                addLog("Todos los jugadores han terminado sus PA. Inicia una nueva ronda.", 'alerta');
+                addLog("Todos los jugadores han terminado sus PA. Inicia una nueva ronda.", 'alerta', null, null);
             }
             actualizarIU();
         } else {
@@ -132,7 +132,7 @@ async function finalizarPartida(detalle) {
 
     const motivoTexto = `Fin de la ronda ${gameState.maxRondas}. Gana quien mas dinero tiene.`;
 
-    addLog(`🏁 Fin de partida. ${motivoTexto}`, 'alerta');
+    addLog(`🏁 Fin de partida. ${motivoTexto}`, 'alerta', null, null);
 
     actualizarIU();
 
@@ -252,7 +252,7 @@ function seleccionarEventoRonda() {
     gameState.modificadoresRonda = evento?.efectos ? JSON.parse(JSON.stringify(evento.efectos)) : {};
 
     if (evento) {
-        addLog(`📣 Evento de ronda: ${evento.nombre} — ${evento.descripcion}`, 'info');
+        addLog(`📣 Evento de ronda: ${evento.nombre} — ${evento.descripcion}`, 'info', null, null);
     }
 }
 
@@ -548,6 +548,8 @@ function actualizarIU() {
         }
     }
 
+    actualizarTitulosBotonesPlantar(jugador);
+
     // Badge de turno (compacto; color lo pone .jugador-header.panel--jN via CSS)
     const indicadorTurno = document.getElementById('indicador-turno');
     if (indicadorTurno) {
@@ -733,7 +735,12 @@ function actualizarIU() {
         }
 
         if (estado) {
-            estado.textContent = tieneTostadora ? `Lista · ${stockVerde} sacos verdes` : 'Sin máquina';
+            if (tieneTostadora) {
+                const imgTostadora = { A: 'robusta', B: 'arabica', E: 'geisha' }[grano];
+                estado.innerHTML = `<img src="public/tostadora_${imgTostadora}.jpg" alt="Tostadora ${variedades[grano].nombre}" width="256" height="140" style="vertical-align: middle;"> ${stockVerde} sacos verdes`;
+            } else {
+                estado.textContent = 'Sin máquina';
+            }
             estado.classList.toggle('tostadora-disponible', tieneTostadora);
         }
     });
@@ -848,7 +855,7 @@ async function pasarTurno() {
     }
 
     // Avanzar cultivos (los contratos solo cambian al final de la ronda)
-    avanzarCultivos(jugador);
+    avanzarCultivos(jugador, gameState.jugadorActual);
 
     addLog(`${jugador.nombre} pasa turno.`, 'accion');
 
@@ -975,10 +982,10 @@ function asignarPaisesJugadores() {
         if (jugador.paisConfig.tostadoraGratisInicial) {
             const tipoGranoGratis = jugador.paisConfig.tostadoraGratisInicial;
             jugador.activos.tostadoras[tipoGranoGratis] = true;
-            addLog(`🎁 ${jugador.paisConfig.nombre}: tostadora de ${variedades[tipoGranoGratis].nombre} ya construida gratis`, 'info');
+            addLog(`🎁 ${jugador.paisConfig.nombre}: tostadora de ${variedades[tipoGranoGratis].nombre} ya construida gratis`, 'info', null, indice);
         }
 
-        addLog(`🌍 ${jugador.nombre} juega como ${jugador.paisConfig.nombre}`, 'info');
+        addLog(`🌍 ${jugador.nombre} juega como ${jugador.paisConfig.nombre}`, 'info', null, indice);
     });
 
     const seleccion = document.getElementById('seleccion-paises');
@@ -1028,9 +1035,9 @@ async function iniciarRonda() {
         console.log('✅ PA asignados:', jugadores.map(j => `${j.nombre}: ${j.paRestantes}`));
 
         if (btnIniciar) btnIniciar.textContent = textoNuevaRonda;
-        addLog(`--- RONDA ${gameState.rondaActual} INICIADA ---`, 'ronda');
-        addLog(`Todos los jugadores reciben 3 PA.`, 'info');
-        addLog(`Comienza ${jugadores[gameState.jugadorInicial].nombre}`, 'info');
+        addLog(`--- RONDA ${gameState.rondaActual} INICIADA ---`, 'ronda', null, null);
+        addLog(`Todos los jugadores reciben 3 PA.`, 'info', null, null);
+        addLog(`Comienza ${jugadores[gameState.jugadorInicial].nombre}`, 'info', null, gameState.jugadorInicial);
 
         console.log('📋 Llamando a asegurarContratosCompletos()...');
         console.log('🔍 Verificando window.asegurarContratosCompletos:', typeof window.asegurarContratosCompletos);
@@ -1078,6 +1085,13 @@ async function iniciarRonda() {
         return;
     }
 
+    // Las cosechas que maduran justo ahora crecieron durante la ronda que ACABA de
+    // terminar, asi que deben resolverse con el evento que estuvo activo esa ronda
+    // (p.ej. Plagas: -2 sacos de Robusta) -- no con el evento nuevo que se sortea a
+    // continuacion. Bug corregido: antes seleccionarEventoRonda() se llamaba primero,
+    // asi que obtenerBonusProduccion() ya leia el evento siguiente al cosechar.
+    jugadores.forEach((jugador, indice) => avanzarCultivos(jugador, indice));
+
     gameState.rondaActual++;
 
     // Alternar jugador inicial
@@ -1090,17 +1104,16 @@ async function iniciarRonda() {
     const bonusPA = obtenerBonusPARonda();
 
     // Dar PA a todos los jugadores y aplicar mantenimiento
-    jugadores.forEach(jugador => {
+    jugadores.forEach((jugador, indice) => {
         jugador.paRestantes = 3 + bonusPA;
         jugador.ventasGratisUsadas = 0;   // reset de la venta gratuita del turno
-        pagarMantenimiento(jugador);
-        cobrarRentaCafeteria(jugador);
-        avanzarCultivos(jugador);
+        pagarMantenimiento(jugador, indice);
+        cobrarRentaCafeteria(jugador, indice);
     });
 
-    addLog(`--- RONDA ${gameState.rondaActual} INICIADA ---`, 'ronda');
-    addLog(`Todos los jugadores reciben 3 PA.`, 'info');
-    addLog(`Comienza ${jugadores[gameState.jugadorInicial].nombre}`, 'info');
+    addLog(`--- RONDA ${gameState.rondaActual} INICIADA ---`, 'ronda', null, null);
+    addLog(`Todos los jugadores reciben 3 PA.`, 'info', null, null);
+    addLog(`Comienza ${jugadores[gameState.jugadorInicial].nombre}`, 'info', null, gameState.jugadorInicial);
     actualizarIU();
 
     await avanzarContratos();
@@ -1110,19 +1123,19 @@ async function iniciarRonda() {
 // al iniciar cada ronda >=2 si el jugador tiene la loseta. No en la ronda 1 (coherente
 // con que la tarifa de almacen tampoco se cobra la ronda 1). La mejora cafeteria_plus
 // del Taller NO dobla la renta (solo el bono por saco vendido).
-function cobrarRentaCafeteria(jugador) {
+function cobrarRentaCafeteria(jugador, jugadorIndice) {
     if (!tieneLoseta(jugador, 'CAFETERIA')) return;
     const renta = infraestructuraConfig.tipos.CAFETERIA.rentaPorRonda || 0;
     if (renta <= 0) return;
     jugador.dinero += renta;
-    addLog(`🏪 ${jugador.nombre}: renta de la Cafetería Propia +${renta}€`, 'ganancia');
+    addLog(`🏪 Renta de la Cafetería Propia +${renta}€`, 'ganancia', null, jugadorIndice);
 }
 
 // ===================================
 // B. LÓGICA DE MANTENIMIENTO
 // ===================================
 
-function avanzarCultivos(jugador) {
+function avanzarCultivos(jugador, jugadorIndice) {
     const nuevasParcelas = [];
     jugador.parcelas.forEach(parcela => {
         if (parcela.rondasRestantes > 0) {
@@ -1139,14 +1152,14 @@ function avanzarCultivos(jugador) {
                     const tipoGrano = partes[partes.length - 1];
                     const nombreVariedad = variedades[tipoGrano].nombre;
                     const nombreProceso = tipoProceso === 'tostado_artesanal' ? 'Café Premium' : 'Café Comercial';
-                    addLog(`Procesamiento completado: +${parcela.produccionSacos} sacos de ${nombreVariedad} ${nombreProceso}`, 'ganancia');
+                    addLog(`Procesamiento completado: +${parcela.produccionSacos} sacos de ${nombreVariedad} ${nombreProceso}`, 'ganancia', null, jugadorIndice);
                 } else {
                     const bonus = obtenerBonusProduccion(jugador, parcela.tipo);
                     const produccionFinal = Math.max(1, parcela.produccionSacos + bonus);
                     jugador.inventario[`verde_${parcela.tipo}`] += produccionFinal;
                     const nombreVariedad = variedades[parcela.tipo].nombre;
                     const detalleBonus = bonus !== 0 ? ` (${bonus > 0 ? '+' : ''}${bonus} por evento)` : '';
-                    addLog(`Cosecha lista: ${nombreVariedad} +${produccionFinal} sacos${detalleBonus}.`, 'cosecha');
+                    addLog(`Cosecha lista: ${nombreVariedad} +${produccionFinal} sacos${detalleBonus}.`, 'cosecha', null, jugadorIndice);
                     console.log(`COSECHA LISTA! ${nombreVariedad}: +${produccionFinal} sacos${detalleBonus}.`);
                 }
             } else {
@@ -1157,7 +1170,7 @@ function avanzarCultivos(jugador) {
     jugador.parcelas = nuevasParcelas;
 }
 
-function pagarMantenimiento(jugador) {
+function pagarMantenimiento(jugador, jugadorIndice) {
     // Calcular total de sacos en inventario (solo grano verde)
     let sacosTotal = 0;
     const inventarioPorTipo = {};
@@ -1180,7 +1193,7 @@ function pagarMantenimiento(jugador) {
     // Si no hay exceso, no hay coste
     if (exceso === 0) {
         if (sacosTotal > 0) {
-            addLog(`📦 Almacén: ${sacosTotal}/${capacidadTotal} sacos - Sin coste de exceso`, 'info');
+            addLog(`📦 Almacén: ${sacosTotal}/${capacidadTotal} sacos - Sin coste de exceso`, 'info', null, jugadorIndice);
         }
         return;
     }
@@ -1205,13 +1218,13 @@ function pagarMantenimiento(jugador) {
         jugador.dinero -= costeTotal;
         addLog(
             `⚠️ Don Miguel cobra ${costeTotal}€ por ${exceso} sacos de exceso [${desglose.join(', ')}]`,
-            'gasto'
+            'gasto', null, jugadorIndice
         );
         return;
     }
 
     // Exceso de +10 sacos: Venta forzada al 50%
-    addLog(`❌ ¡ALMACÉN LLENO! Don Miguel se ve obligado a vender tu excedente`, 'alerta');
+    addLog(`❌ ¡ALMACÉN LLENO! Don Miguel se ve obligado a vender tu excedente`, 'alerta', null, jugadorIndice);
 
     const sacosVendidos = {};
     let dineroRecibido = 0;
@@ -1239,8 +1252,29 @@ function pagarMantenimiento(jugador) {
 
     addLog(
         `💸 Venta forzada (50%): ${detalleVenta} - Total: +${dineroRecibido}€`,
-        'gasto'
+        'gasto', null, jugadorIndice
     );
+}
+
+// Coste y rondas de plantar ya no van fijos: el pais del jugador puede sobrescribir
+// costePlantacion/tiempoCrecimiento por variedad (rules.getVariedadesJugador), asi que
+// se recalculan aqui en cada actualizarIU para el jugador activo. Se pintan en dos
+// sitios: el title (accesibilidad/tooltip) y el panel inferior de la imagen, que las
+// public/plantar.*.variable.png dejan en blanco a proposito para este overlay
+// (id="btn-plantar-datos-{tipo}", ver index.html y el CSS .btn-plantar-datos).
+function actualizarTitulosBotonesPlantar(jugador) {
+    const variedadesJugador = window.rules.getVariedadesJugador(jugador, variedades);
+    ['A', 'B', 'E'].forEach((tipo) => {
+        const boton = document.querySelector(`.btn-plantar[onclick="plantar('${tipo}')"]`);
+        const datosEl = document.getElementById(`btn-plantar-datos-${tipo}`);
+        const v = variedadesJugador[tipo];
+        if (!v || v.costePlantacion == null) return;
+        const rondas = v.tiempoCrecimiento === 1 ? '1 Ronda' : `${v.tiempoCrecimiento} Rondas`;
+        if (boton) boton.title = `Plantar ${v.nombre} (${rondas}, ${v.costePlantacion}€)`;
+        if (datosEl) {
+            datosEl.innerHTML = `<span class="btn-plantar-coste">${v.costePlantacion}€</span><span class="btn-plantar-rondas">${rondas}</span>`;
+        }
+    });
 }
 
 async function plantar(tipoGrano) {
@@ -1299,14 +1333,24 @@ async function venderMercadoLocal(tipoGrano) {
     gastarPAyCambiarTurno(jugador, 1);
 }
 
-function addLog(mensaje, tipo = 'accion', iconoPersonalizado = null) {
+// jugadorIndice identifica de quien es la accion, para pintar la linea del log con el
+// color de ese jugador (mismo --j1/--j2 rojo/azul que el resto de la UI) y añadir
+// "(Nombre)" al final del mensaje. Se puede pasar explicito (0 o 1) cuando quien llama
+// ya conoce al jugador (p.ej. avanzarCultivos itera ambos jugadores dentro de
+// iniciarRonda, donde gameState.jugadorActual NO es fiable). Si se omite, se infiere de
+// gameState.jugadorActual -- valido en la inmensa mayoria de acciones, que se ejecutan
+// sobre el jugador activo. null explicito = mensaje de sistema, sin dueño (eventos,
+// inicio de ronda, fin de partida): sin color ni "(Nombre)".
+// Implementacion real y unica de addLog: ui-enhancements.js (cargado DESPUES de este
+// archivo en index.html) sobrescribe window.addLog con su propia version -- esta de
+// aqui es solo un fallback por si ese script no ha corrido todavia. Mantener ambas
+// firmas identicas (mensaje, tipo, iconoPersonalizado, jugadorIndice).
+function addLog(mensaje, tipo = 'accion', iconoPersonalizado = null, jugadorIndice = undefined) {
     const logContainer = document.getElementById('game-log');
     if (!logContainer) return;
 
     const item = document.createElement('p');
     item.classList.add('log-item');
-    item.style.color = '';
-
     item.innerHTML = `<span class="log-icon">${iconoPersonalizado || ''}</span><span>[R${gameState.rondaActual}] ${mensaje}</span>`;
     logContainer.prepend(item);
 }
@@ -1472,7 +1516,7 @@ async function ejecutarVenta() {
     ].filter(Boolean).join(', ');
     addLog(`Vendido ${cantidad} sacos de ${nombreCafe} al mercado. Ganancia: ${ganancia} €.${detalleBonos ? ` (incluye ${detalleBonos})` : ''}`, 'ganancia');
     if (idxRivalCafeteria !== -1 && tarifaCafeteriaRival > 0) {
-        addLog(`${jugadores[idxRivalCafeteria].nombre} cobra ${tarifaCafeteriaRival}€ por el uso de su Cafetería.`, 'ganancia');
+        addLog(`Cobra ${tarifaCafeteriaRival}€ por el uso de su Cafetería.`, 'ganancia', null, idxRivalCafeteria);
     }
 
     cerrarModalVenta();

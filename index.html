@@ -79,13 +79,16 @@
                         <h3>1. Acciones de Cultivo (Coste 1 PA)</h3>
                         <div class="btn-plantar-fila">
                             <button class="btn-accion btn-plantar" onclick="plantar('A')" title="Plantar Robusta (1 Ronda, 500€)">
-                                <img src="public/plantar.robusta.png" alt="Plantar Robusta">
+                                <img src="public/plantar.robusta.variable.png" alt="Plantar Robusta">
+                                <span class="btn-plantar-datos" id="btn-plantar-datos-A"></span>
                             </button>
                             <button class="btn-accion btn-plantar" onclick="plantar('B')" title="Plantar Arábica (2 Rondas, 1000€)">
-                                <img src="public/plantar.arabica.png" alt="Plantar Arábica">
+                                <img src="public/plantar.arabica.variable.png" alt="Plantar Arábica">
+                                <span class="btn-plantar-datos" id="btn-plantar-datos-B"></span>
                             </button>
-                            <button class="btn-accion btn-plantar" onclick="plantar('E')" title="Plantar Geisha (4 Rondas, 3000€)">
-                                <img src="public/plantar.geisha.png" alt="Plantar Geisha">
+                            <button class="btn-accion btn-plantar" onclick="plantar('E')" title="Plantar Geisha (3 Rondas, 2000€)">
+                                <img src="public/plantar.geisha.variable.png" alt="Plantar Geisha">
+                                <span class="btn-plantar-datos" id="btn-plantar-datos-E"></span>
                             </button>
                         </div>
                     </div>
@@ -179,7 +182,7 @@
                         <summary>4. Almacenamiento (Coste 1 PA)</summary>
                         <div class="panel-seccion-cuerpo">
                             <div class="almacenamiento-info" id="almacenamiento-info">
-                                <p>📦 Capacidad: <span id="capacidad-actual">20</span>/<span id="capacidad-total">20</span> sacos</p>
+                                <p><img src="public/almacenes.png" alt="Capacidad" width="64" height="64" style="vertical-align: middle;"> Capacidad: <span id="capacidad-actual">20</span>/<span id="capacidad-total">20</span> sacos</p>
                                 <p class="secundario">🏗️ Silos: <span id="silos-actuales">0</span> (+<span id="capacidad-silos">0</span> sacos)</p>
                             </div>
                             <button class="btn-accion" onclick="confirmarComprarSilo()" id="btn-comprar-silo">
